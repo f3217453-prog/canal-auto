@@ -111,7 +111,7 @@ CATEGORIAS = {
         "emoji_titulo": "😱",
     },
     "animal_superpowers": {
-        "peso": 8,
+        "peso": 6,
         "tags_extra": ["animalfacts", "wildlife", "animals", "nature",
                         "rareanimals", "animalkingdom", "wildanimals", "biology"],
         "temas": [
@@ -135,7 +135,7 @@ CATEGORIAS = {
         "emoji_titulo": "🦁",
     },
     "human_achievements": {
-        "peso": 0.5,
+        "peso": 2,
         "tags_extra": ["worldrecords", "engineering", "architecture", "records",
                         "extremesports", "humanachievements", "construction", "megastructures"],
         "temas": [
@@ -159,7 +159,7 @@ CATEGORIAS = {
         "emoji_titulo": "🏆",
     },
     "sports_records": {
-        "peso": 0.5,
+        "peso": 2,
         "tags_extra": ["sportsfacts", "sports", "athletes", "olympics",
                         "sportsrecords", "fastest", "strongest", "sportstrivia"],
         "temas": [
@@ -183,7 +183,7 @@ CATEGORIAS = {
         "emoji_titulo": "⚽",
     },
     "guinness_records": {
-        "peso": 1,
+        "peso": 5,
         "tags_extra": ["guinnessworldrecords", "worldrecords", "records",
                         "recordbreaking", "weirdrecords", "biggest", "smallest",
                         "unbelievable"],
@@ -233,7 +233,7 @@ CATEGORIAS = {
         "emoji_titulo": "🤔",
     },
     "natural_phenomena": {
-        "peso": 5,
+        "peso": 4,
         "tags_extra": ["naturephenomena", "extremeweather", "earthfacts",
                         "naturedocumentary", "weatherfacts", "planetearth"],
         "temas": [
@@ -275,6 +275,83 @@ CATEGORIAS = {
         "emoji_titulo": "🔥",
     },
 }
+
+# ---- Contenido nuevo: mas records, datos graciosos y cosas virales ----
+CATEGORIAS["guinness_records"]["temas"] += [
+    "the longest, tallest and heaviest records ever certified",
+    "records set by people doing ordinary things for way too long",
+    "the most ridiculous things anyone has ever turned into a world record",
+    "animal records that humans can't even come close to",
+    "food records that will make your stomach hurt",
+    "record-breaking machines, robots and vehicles",
+    "the youngest and oldest record holders ever",
+    "world records that happened by accident",
+]
+CATEGORIAS["sports_records"]["temas"] += [
+    "sports records so unbelievable that people thought they were typos",
+    "the most absurd comebacks and upsets in sports history",
+    "records by athletes that defy human biology",
+    "the strangest rules and traditions in sports around the world",
+]
+CATEGORIAS["everyday_curiosities"]["temas"] += [
+    "fun facts that will make you the star of any conversation",
+    "fun facts about things you touch every single day",
+    "fun facts that sound like jokes but are completely true",
+    "fun facts about your phone, the internet and social media",
+    "fun facts about sleep, dreams and your brain",
+    "fun facts about colors, sounds and your senses",
+]
+CATEGORIAS["funny_fun_facts"] = {
+    "peso": 4,
+    "tags_extra": ["funfacts", "funnyfacts", "weirdfacts", "randomfacts",
+                    "didyouknow", "factsyoudidntknow", "crazyfacts", "triviatime"],
+    "temas": [
+        "weird fun facts so funny you will want to send them to a friend",
+        "true facts that sound like bad jokes",
+        "the dumbest laws and rules that actually exist",
+        "ridiculous true stories from history that sound made up",
+        "fun facts about animals acting like tiny weirdos",
+        "facts about food that will change how you see your lunch",
+        "the strangest jobs and records people actually have",
+        "facts so random they feel illegal to know",
+    ],
+    "consultas_broll": [
+        "funny animal close up", "surprised face reaction", "confetti celebration slow motion",
+        "cat funny", "dog funny face", "kids laughing", "colorful food close up",
+        "crowd laughing", "dancing funny", "party fun", "monkey funny", "penguin walking",
+    ],
+    "color_sub": "#FF5CA8",
+    "emoji_titulo": "😂",
+}
+CATEGORIAS["viral_world_records"] = {
+    "peso": 4,
+    "tags_extra": ["worldrecords", "guinnessworldrecords", "recordbreaker", "unbelievable",
+                    "biggest", "fastest", "mostextreme", "crazyrecords"],
+    "nota": "Not affiliated with Guinness World Records. Records can be broken, so figures "
+            "may have changed since this video.",
+    "temas": [
+        "world records that everyone thinks are fake but are verified",
+        "the most viral world records of all time",
+        "record-breaking stunts that went viral around the world",
+        "the craziest records ever set by one person",
+        "world records that took years of insane dedication",
+        "the biggest and most expensive things ever made",
+        "records in nature that no human has ever beaten",
+        "the fastest, tallest and deepest things ever recorded",
+    ],
+    "consultas_broll": [
+        "crowd cheering celebration", "trophy gold medal close up", "stopwatch timer close up",
+        "giant skyscraper looking up", "fireworks night sky", "athlete celebrating victory",
+        "stadium crowd", "confetti celebration slow motion", "mountain summit climber",
+        "race car speed", "huge crowd concert", "drone aerial city",
+    ],
+    "color_sub": "#FFB300",
+    "emoji_titulo": "🏅",
+}
+for _k, _w in {"mind_blowing_facts": 2, "animal_superpowers": 5, "human_achievements": 1.5,
+               "sports_records": 2, "guinness_records": 3, "everyday_curiosities": 3,
+               "natural_phenomena": 3, "extreme_comparisons": 2}.items():
+    CATEGORIAS[_k]["peso"] = _w
 
 CONSULTAS_RESPALDO = [
     "dramatic nature cinematic", "slow motion water",
@@ -364,14 +441,24 @@ def _bloque_recientes(n: int = 14) -> str:
     if not titulos:
         return ""
     lista = "\n".join(f"- {t}" for t in titulos)
-    return ("ALREADY PUBLISHED RECENTLY (do NOT repeat these subjects or animals; pick something"
-            " clearly different):\n" + lista + "\n")
+    hooks = [str(d.get("hook", "")) for d in _leer_registro()[-n:] if d.get("hook")]
+    bloque = ("ALREADY PUBLISHED RECENTLY (do NOT repeat these subjects or animals; pick something"
+              " clearly different):\n" + lista + "\n")
+    if hooks:
+        bloque += ("RECENT HOOKS (your hook must NOT reuse their first words, wording or pattern):\n"
+                   + "\n".join(f"- {h}" for h in hooks) + "\n")
+    return bloque
 
 
 FEEDS_TRENDS_GEO = ["MX", "ES", "AR", "CO"]
 BUSQUEDAS_NOTICIAS = [
     "animales", "descubren especie", "ciencia descubrimiento", "récord mundial",
     "fenómeno natural", "océano criatura", "espacio astronomía", "cuerpo humano científicos",
+]
+BUSQUEDAS_RECORDS = [
+    "new Guinness World Record when:3d", "world record broken when:2d",
+    "world's largest OR smallest OR fastest record when:3d", "record-breaking animal when:3d",
+    "scientists discover record when:2d",
 ]
 _UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) MindBlownShorts/1.0"}
 
@@ -411,12 +498,17 @@ def obtener_tendencias_rss() -> str:
         url = (f"https://news.google.com/rss/search?q={quote(q + ' when:1d')}"
                f"&hl={gl[1]}&gl={gl[0]}&ceid={gl[0]}:{gl[1]}")
         titulos += _titulos_rss(url)
-    titulos = list(dict.fromkeys(titulos))[:160]
+    # Records y primicias recientes (ingles): "datos nuevos" para el publico objetivo
+    for q in random.sample(BUSQUEDAS_RECORDS, 2):
+        url = (f"https://news.google.com/rss/search?q={quote(q)}"
+               "&hl=en-US&gl=US&ceid=US:en")
+        titulos += _titulos_rss(url)
+    titulos = list(dict.fromkeys(titulos))[:200]
     if len(titulos) < 5:
         print("Tendencias RSS: pocos titulares, se omite", flush=True)
         return ""
     prompt = (
-        "These are headlines and trending searches from the last hours in Spanish-speaking countries:\n"
+        "These are headlines and trending searches from the last hours (Spanish and English):\n"
         + "; ".join(titulos) +
         "\n\nSelect up to 5 that point to a TIMELESS fascinating subject about animals, nature, science, "
         "space, the ocean, the human body, prehistory or world records (e.g. a headline about a new "
@@ -446,7 +538,7 @@ def obtener_tendencias_rss() -> str:
             META["tendencias_es"] = [i["titulo_es"] for i in items]
             print("Tendencias (RSS hoy): " + " | ".join(META["tendencias_es"]), flush=True)
             lista = "\n".join(f"- {i['titulo_es']} (topic: {i.get('topic_en', '')})" for i in items)
-            return ("WHAT SPANISH-SPEAKING PEOPLE ARE READING AND SEARCHING RIGHT NOW (last hours):\n" + lista +
+            return ("WHAT PEOPLE ARE READING AND SEARCHING RIGHT NOW (last hours/days; includes new world records):\n" + lista +
                     "\nBASE this video on ONE of them; it REPLACES the topic above. Do not report the news: make"
                     " an ORIGINAL English countdown about the fascinating subject behind it, in your own words,"
                     " using only facts you are highly confident about (never invent numbers). Open with the"
@@ -647,6 +739,39 @@ def obtener_tendencias_youtube() -> str:
 META = {}  # datos del video actual para el registro (tema, formato, angulo, voz...)
 
 
+# Estilos de gancho: se elige UNO al azar por video, para que cada video empiece
+# distinto (antes casi todos abrian con "this sounds fake / number 1 will break...").
+HOOK_ESTILOS = [
+    "SPECIFIC NUMBER: open with one concrete, startling number or measurement from the video.",
+    "ABOUT YOU: open with a question about the viewer's own body, habits or life that the video answers.",
+    "MID-ACTION: open as if the scene is already happening (\"Right now, somewhere in the ocean, ...\").",
+    "CONTRADICTION: state something that contradicts what everybody believes, in 6-8 words.",
+    "CONFESSION: open with a first-person reaction (\"I still can't get over this one animal.\").",
+    "TINY MYSTERY: open with an unanswered question that only entry #1 answers.",
+    "DIRECT CLAIM: name the subject plainly and make a bold claim about it (\"Octopuses have three hearts. That's the boring part.\").",
+    "CHALLENGE: dare the viewer (\"Name an animal that can do this. You can't.\").",
+]
+CTA_FINALES = [
+    "COMMENT YOUR NUMBER! SUBSCRIBE: TOMORROW'S #1 IS WILDER",
+    "WHICH ONE SHOCKED YOU? FOLLOW FOR TOMORROW'S",
+    "DROP A NUMBER BELOW. FOLLOW FOR MORE",
+    "WHICH ONE WINS? COMMENT + FOLLOW",
+    "TOMORROW'S IS WILDER. FOLLOW SO YOU DON'T MISS IT",
+]
+CTA_MITAD = [
+    "FOLLOW: NEW WILD #1 EVERY DAY",
+    "STAY FOR #1 - IT'S THE WILDEST",
+    "FOLLOW FOR DAILY MIND-BLOWERS",
+    "WAIT FOR NUMBER 1...",
+]
+
+
+def elegir_estilo_hook() -> str:
+    h = random.choice(HOOK_ESTILOS)
+    META["estilo_hook"] = h.split(":")[0]
+    return h
+
+
 def elegir_angulo() -> str:
     a = random.choice(ANGULOS)
     META["angulo"] = a.split(":")[0]
@@ -676,14 +801,12 @@ NARRATOR IDENTITY (this is what makes viewers follow the channel, not just the f
 {inspiracion}
 
 HOOK RULES (most critical — determines 70-90% of views):
-- Under 8 words
-- Vary naturally between these proven patterns — do NOT repeat the exact same
-  wording every time, pick whichever fits the specific facts best:
-  * SOUNDS FAKE: "This sounds fake but it's 100% real."
-  * IMPOSSIBILITY: "This should not be scientifically possible."
-  * SHOCK: "Number 1 will break your brain."
-  * CURIOSITY: "Scientists still cannot fully explain number 3."
-  * CHALLENGE: "Bet you didn't know number 1."
+- Under 8 words, about 2 seconds when spoken
+- HOOK STYLE FOR THIS VIDEO (follow it): {estilo_hook}
+- The hook must contain something SPECIFIC to THIS video's subject (an animal, a number, a place),
+  never a generic line that could open any video.
+- NEVER use these overused openers: "This sounds fake", "100% real", "Number 1 will break your brain",
+  "Bet you didn't know", "This should not be possible", "Scientists cannot explain".
 - Must stop someone mid-scroll instantly
 
 COUNTDOWN RULES:
@@ -702,7 +825,7 @@ COUNTDOWN RULES:
 - #1: the most jaw-dropping, unbelievable entry — must deliver on the hype
 - Keep it PG — no violence, no gore, family-friendly amazement
 - END the script with ONE short closing line (max 14 words) that does 3 things:
-  (1) asks viewers to comment a number ("Comment the number that shocked you most."),
+  (1) asks viewers to COMMENT, varying the ask each time: a number ("Comment the number that shocked you most."), a this-or-that between two entries, or "which one would you try?",
   (2) gives a reason to subscribe by teasing tomorrow's topic ("Follow — tomorrow: the animal that never dies."),
   (3) its LAST 2-4 words must flow naturally back into the hook, so when the
   video replays it feels like one endless loop (e.g. the line ends on an open
@@ -730,9 +853,18 @@ PERSONALITY (this is what makes people like and follow):
 - A short reaction like "Wait, what?!" or "No way." can follow a big fact, written
   as part of the same narration. Use 2-4 in a Top 5 or Top 10, 1-2 in a Top 3.
 
+HUMOR & ENGAGEMENT (make it genuinely fun, not an encyclopedia):
+- At least one joke or playful roast every 2 entries (an absurd comparison, a mock-outraged reaction,
+  talking about the animal or record like a rival: "Show-off.", "Nature really said: hold my beer.").
+- Use sharp, short reactions between facts ("Nope.", "Absolutely not.", "Why is this real?").
+- Whenever the topic allows, include at least ONE world record or a "first ever / biggest ever /
+  fastest ever" item. State the record with its exact figure and what it beat.
+- Build a tiny rivalry or debate the viewer wants to settle in the comments ("Fight me if you
+  think #2 is crazier.").
+
 TITLE RULES:
 - Under 40 characters (mobile truncates longer)
-- Start with "{formato_nombre}" (e.g. "{formato_nombre} Facts You Won't Believe")
+- Vary the structure from video to video: it can start with a number, a question or a bold statement; use "{formato_nombre}" only some of the time
 - Vary the wording naturally — "Sound(s) Fake", "Defies Logic", "Will Shock You",
   "Nobody Believes" are all good options, but do not repeat the exact same
   phrase in every single title
@@ -759,7 +891,7 @@ Return ONLY valid JSON, no markdown, no backticks:
 "titulo": "...(under 40 chars, starts with {formato_nombre}, ends with {emoji})...",
 "miniatura": "...(3-5 words ALL CAPS, the single most shocking fact)...",
 "tendencia_usada": "...(exact Spanish trend title you based this on, or empty string)...",
-"tags": ["mindblown", "{formato_tag}", "facts", "...5-8 more tags SPECIFIC to this video: the animals, places or phenomena it mentions, no generic words..."]
+"tags": ["mindblown", "{formato_tag}", "facts", "...10-14 more tags, ALL relevant to this video: its subjects (animals, places, records), plus 3-4 short search phrases people really type (e.g. \"world record\", \"animal facts\"); no unrelated words..."]
 }}"""
 
 
@@ -790,7 +922,8 @@ For EACH entry decide if every number, name, place and claim is accurate and unc
 If an entry has ANY doubtful, exaggerated or unverifiable detail, REPLACE it with a different
 fact on the same topic that you are highly confident is true (keep the same "n", keep the same
 tone, 1-2 punchy sentences, and update "escena" to match the new fact). Keep correct entries
-exactly as they are. Never add words like "reportedly" to hide doubt; replace the fact instead.
+exactly as they are. For any world-record claim keep it ONLY if you are sure it is a well-known, long-standing,
+officially recognized record with that exact figure; otherwise replace it. Never add words like "reportedly" to hide doubt; replace the fact instead.
 Return ONLY valid JSON, no markdown: {{"entradas": [...same structure...], "cambiadas": <number of entries you replaced>}}
 
 ENTRIES:
@@ -855,6 +988,7 @@ def generar_contenido() -> tuple:
     prompt = PROMPT_SISTEMA.format(
         tema=tema, emoji=emoji,
         angulo=elegir_angulo(),
+        estilo_hook=elegir_estilo_hook(),
         inspiracion=(
             ("VERIFIED FACTS PROVIDED BY THE EDITOR (use ONLY these facts, do not invent any other"
              " number or claim; rephrase them in your own words):\n" + datos_manual + "\n")
@@ -1352,9 +1486,7 @@ def armar_video(clips_por_escena, pool_generico, imagenes_ia, audio_path,
     ).set_start(0).set_end(DURACION_TEXTO_HOOK).set_position(("center", 0.40), relative=True)
     subtitulos.append(hook_clip)
 
-    badge = crear_texto(f"MINDBLOWN #{episodio}" if episodio else "MINDBLOWN", 45, color_sub, "black", 2
-    ).set_start(0).set_end(DURACION_TEXTO_HOOK).set_position(("center", 0.28), relative=True)
-    subtitulos.append(badge)
+    # (Se quito la etiqueta fija 'MINDBLOWN #N' del inicio: era identica en todos los videos.)
 
     PALABRAS_CLAVE = {
         "impossible", "never", "ever", "first", "only", "record",
@@ -1411,7 +1543,7 @@ def armar_video(clips_por_escena, pool_generico, imagenes_ia, audio_path,
     dur_cta = min(3.0, duracion_video)
     t_inicio_cta = duracion_video - dur_cta
     cta_clip = crear_texto(
-        "COMMENT YOUR NUMBER! SUBSCRIBE: TOMORROW'S #1 IS WILDER", 64, "white", color_sub, 4,
+        random.choice(CTA_FINALES), 64, "white", color_sub, 4,
         RESOLUCION[0]-100
     ).set_start(t_inicio_cta).set_end(duracion_video).set_position(
         ("center", 0.15), relative=True
@@ -1423,7 +1555,7 @@ def armar_video(clips_por_escena, pool_generico, imagenes_ia, audio_path,
     if duracion_video > 12:
         t_mid = min(18.0, duracion_video * 0.5)  # CTA hablado/escrito ~20s: muchos se van antes del final
         mid_clip = crear_texto(
-            "FOLLOW: NEW WILD #1 EVERY DAY", 52, "white", color_sub, 3,
+            random.choice(CTA_MITAD), 52, "white", color_sub, 3,
             RESOLUCION[0]-160
         ).set_start(t_mid).set_end(t_mid + 2.2).set_position(
             ("center", 0.10), relative=True
@@ -1650,24 +1782,36 @@ def limpiar_titulo(titulo: str) -> str:
     return t[:60]
 
 
+def _hashtag_ok(t: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9]{3,22}", t))
+
+
 def construir_descripcion(contenido: dict, categoria: dict, episodio: int):
-    """Descripcion pensada para busqueda y conversion: gancho + resumen con palabras
-    clave en las primeras lineas, pregunta para comentarios, razon para seguir y
-    3-4 hashtags RELEVANTES (YouTube muestra hasta 3 sobre el titulo; hashtags sin
+    """Descripcion para busqueda y conversion: gancho + titulo + guion (texto
+    buscable), pregunta para comentar, razon para seguir y 5 hashtags RELEVANTES
+    (YouTube muestra hasta 3 sobre el titulo; mas de ~5 diluye y los que no tienen
     relacion pueden contar como metadatos enganosos)."""
     hook = str(contenido.get("hook", "")).strip()
     if hook and hook[-1] not in ".!?":
         hook += "."
+    propios = [str(t).strip().lstrip("#").replace(" ", "") for t in contenido.get("tags", [])]
+    propios = [t for t in propios if _hashtag_ok(t) and t.lower() not in ("mindblown", "facts", "shorts")]
+    propios = list(dict.fromkeys(propios))[:3]
     espec = list(categoria.get("tags_extra", []))
     random.shuffle(espec)
-    hashtags = [f"#{espec[0]}", f"#{espec[1]}"] if len(espec) >= 2 else []
+    hashtags = [f"#{t}" for t in propios]
+    for e in espec:
+        if len(hashtags) >= 3:
+            break
+        if f"#{e}" not in hashtags:
+            hashtags.append(f"#{e}")
     hashtags += ["#mindblown", "#shorts"]
     nota = categoria.get("nota", "")
     descripcion = (
         f"{hook} {limpiar_titulo(contenido.get('titulo', ''))}".strip() + "\n\n"
         f"{contenido.get('guion', '')}\n\n"
-        "💬 Which number shocked you the most? Tell me in the comments.\n"
-        "🔔 Follow MindBlown: a new mind-blowing countdown every day. Tomorrow's is wilder.\n\n"
+        "💬 Which number shocked you the most? Fight me in the comments.\n"
+        "🔔 Follow MindBlown: a new world record, wild animal or impossible fact every day.\n\n"
         + (f"{nota}\n\n" if nota else "")
         + " ".join(hashtags)
     )
@@ -1675,9 +1819,12 @@ def construir_descripcion(contenido: dict, categoria: dict, episodio: int):
 
 
 def construir_tags(contenido: dict, categoria: dict) -> list:
-    """Tags de metadatos: especificos del video + nicho. Se quitan palabras genericas
-    (science, wow, records...) que no siempre tienen relacion con el contenido."""
-    base = ["mindblown", "facts", "shorts", "didyouknow", "mindblowingfacts", "trivia"]
+    """Tags de metadatos (no visibles): los del video (sujetos y frases de busqueda)
+    primero, luego nicho y base. Hasta 480 caracteres, sin duplicados."""
+    base = ["mindblown", "facts", "shorts", "didyouknow", "mindblowingfacts", "trivia",
+            "amazing facts", "fun facts"]
+    if "record" in str(contenido.get("guion", "")).lower():  # solo si el video trata de records
+        base += ["world records", "guinness world records"]
     propios = [str(t).strip().lstrip("#") for t in contenido.get("tags", []) if str(t).strip()]
     combinados = list(dict.fromkeys(propios + categoria.get("tags_extra", []) + base))
     tags, largo = [], 0
@@ -1750,7 +1897,7 @@ def main():
         "episodio": episodio, "fecha": datetime.datetime.utcnow().isoformat(timespec="seconds"),
         "video_id": video_id, "titulo": titulo, "duracion_s": round(duracion, 1),
         "imagenes_ia": len(imagenes_ia), "clips": n_clips,
-        "palabras": len(contenido["guion"].split()), **META,
+        "palabras": len(contenido["guion"].split()), "hook": contenido.get("hook", ""), **META,
     })
 
 
