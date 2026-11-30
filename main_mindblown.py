@@ -962,10 +962,344 @@ def verificar_datos(contenido: dict) -> dict:
     return contenido
 
 
+
+# ===== FUTBOL (datos): 1 video cada ~2 dias dentro del mismo canal =====
+FUT_NOTA = 'Football facts and records. Figures can change after this video was made. Not affiliated with FIFA, UEFA, any league or any club.'
+
+FUT_CATEGORIAS = {
+    "football_records": {
+        "peso": 5,
+        "tags_extra": ["footballrecords", "soccerrecords", "footballfacts", "soccerfacts",
+                        "recordbreaker", "footballhistory", "alltimerecords", "goals"],
+        "nota": FUT_NOTA,
+        "temas": [
+            "football records that sound fake but are true",
+            "the most unbreakable records in football history",
+            "the fastest goals, longest unbeaten runs and craziest scorelines ever",
+            "football records that will probably never be broken",
+            "the most expensive transfers in football history, adjusted for how crazy they were",
+            "goalkeeper records that defy logic",
+            "the youngest and oldest players ever to play at the highest level",
+            "records by clubs that sound like typos",
+        ],
+        "consultas_broll": [
+            "soccer stadium crowd night", "soccer ball grass close up", "football fans cheering",
+            "goalkeeper diving save", "soccer training drill", "trophy close up gold",
+            "referee whistle soccer", "soccer goal net close up", "stadium aerial night lights",
+            "soccer penalty kick slow motion", "football pitch aerial drone", "fans celebrating confetti",
+        ],
+        "color_sub": "#2ECC71",
+        "emoji_titulo": "⚽",
+    },
+    "football_stats_shock": {
+        "peso": 4,
+        "tags_extra": ["footballstats", "soccerstats", "footballfacts", "numbers",
+                        "didyouknow", "soccertrivia", "footballtrivia", "statsthatshock"],
+        "nota": FUT_NOTA,
+        "temas": [
+            "football stats that sound fake but are true",
+            "numbers in football history that make no sense",
+            "the most absurd statistics in World Cup history",
+            "football stats that prove how crazy this sport is",
+            "comparisons that put football numbers in perspective",
+            "stats about the ball, the pitch and the rules you never noticed",
+            "the biggest attendances and TV audiences ever recorded",
+        ],
+        "consultas_broll": [
+            "soccer stadium crowd night", "football fans cheering", "soccer ball close up spinning",
+            "stadium aerial night lights", "scoreboard stadium", "soccer match crowd flags",
+            "soccer goal net close up", "football pitch aerial drone", "soccer players silhouette sunset",
+            "soccer training drill", "trophy close up gold", "fans singing stadium",
+        ],
+        "color_sub": "#00BFFF",
+        "emoji_titulo": "📊",
+    },
+    "stadiums_and_fans": {
+        "peso": 3,
+        "tags_extra": ["stadiums", "footballstadium", "footballfans", "footballfacts",
+                        "soccerfacts", "ultras", "footballculture", "biggeststadiums"],
+        "nota": FUT_NOTA,
+        "temas": [
+            "the biggest and craziest football stadiums on Earth",
+            "stadium facts that sound fake but are true",
+            "football traditions and fan rituals around the world",
+            "the loudest and most intimidating atmospheres in football",
+            "stadiums in the strangest places on the planet",
+            "the oldest football clubs and grounds still in use",
+        ],
+        "consultas_broll": [
+            "stadium aerial night lights", "football fans cheering", "soccer stadium crowd night",
+            "fans singing stadium", "fans celebrating confetti", "stadium empty seats close up",
+            "football pitch aerial drone", "soccer match crowd flags", "stadium entrance crowd walking",
+            "drone view stadium sunset", "fans waving flags", "trophy close up gold",
+        ],
+        "color_sub": "#FFB300",
+        "emoji_titulo": "🏟️",
+    },
+    "football_history": {
+        "peso": 3,
+        "tags_extra": ["footballhistory", "soccerhistory", "footballfacts", "worldcup",
+                        "didyouknow", "historyfacts", "footballorigins", "soccertrivia"],
+        "nota": FUT_NOTA,
+        "temas": [
+            "football history facts that sound made up",
+            "how football rules were invented in the strangest ways",
+            "the first times ever in football history",
+            "World Cup stories that sound like fiction",
+            "football moments in history that changed the sport forever",
+            "football origins: how the ball, the goal and the cards came to be",
+        ],
+        "consultas_broll": [
+            "old black and white football", "soccer ball vintage", "soccer stadium crowd night",
+            "trophy close up gold", "football fans cheering", "soccer ball grass close up",
+            "old stadium", "referee whistle soccer", "soccer goal net close up",
+            "world map globe spinning", "newspaper old headlines", "football pitch aerial drone",
+        ],
+        "color_sub": "#E67E22",
+        "emoji_titulo": "📜",
+    },
+    "weird_football": {
+        "peso": 4,
+        "tags_extra": ["weirdfootball", "funnyfootball", "footballfacts", "funfacts",
+                        "soccerfunny", "crazyfootball", "footballtrivia", "randomfacts"],
+        "nota": FUT_NOTA,
+        "temas": [
+            "the weirdest rules and matches in football history",
+            "football facts so ridiculous they sound like jokes",
+            "the strangest ways a football match has ever been decided",
+            "animals, weather and chaos that stopped football matches",
+            "funniest true stories from football history",
+            "the most absurd records nobody asked for in football",
+            "unbelievable own goals, red cards and comebacks that really happened",
+        ],
+        "consultas_broll": [
+            "funny soccer", "soccer ball close up", "football fans cheering",
+            "referee whistle soccer", "goalkeeper diving save", "soccer players laughing",
+            "soccer stadium crowd night", "confetti celebration slow motion", "soccer goal net close up",
+            "kids playing soccer", "dog funny", "football pitch rain",
+        ],
+        "color_sub": "#FF5CA8",
+        "emoji_titulo": "😂",
+    },
+    "world_cup_facts": {
+        "peso": 4,
+        "tags_extra": ["worldcup", "fifaworldcup", "footballfacts", "worldcuprecords",
+                        "worldcupfacts", "soccerfacts", "footballhistory", "alltimerecords"],
+        "nota": FUT_NOTA,
+        "temas": [
+            "World Cup records that sound fake but are true",
+            "the craziest World Cup matches of all time",
+            "World Cup facts nobody tells you",
+            "the youngest, oldest and most prolific World Cup players ever",
+            "World Cup upsets that shocked the world",
+            "World Cup trophy and tournament facts that sound made up",
+        ],
+        "consultas_broll": [
+            "trophy close up gold", "soccer stadium crowd night", "fans celebrating confetti",
+            "football fans cheering", "world map globe spinning", "stadium aerial night lights",
+            "soccer ball grass close up", "fans waving flags", "soccer penalty kick slow motion",
+            "fireworks night sky", "football pitch aerial drone", "soccer match crowd flags",
+        ],
+        "color_sub": "#F1C40F",
+        "emoji_titulo": "🏆",
+    },
+    "legends_by_numbers": {
+        "peso": 2,
+        "tags_extra": ["footballlegends", "goat", "footballfacts", "soccerlegends",
+                        "careerstats", "footballtrivia", "soccerfacts", "footballrecords"],
+        "nota": FUT_NOTA,
+        "temas": [
+            "football legends and the career numbers that still sound unreal",
+            "legendary goalkeepers and the stats behind their reputation",
+            "the players who scored the most goals in one season or one match",
+            "football legends who broke records in unexpected ways",
+        ],
+        "consultas_broll": [
+            "soccer ball grass close up", "soccer stadium crowd night", "trophy close up gold",
+            "football fans cheering", "soccer players silhouette sunset", "soccer goal net close up",
+            "soccer training drill", "stadium aerial night lights", "soccer penalty kick slow motion",
+            "fans celebrating confetti", "goalkeeper diving save", "football pitch aerial drone",
+        ],
+        "color_sub": "#9B59B6",
+        "emoji_titulo": "🐐",
+    },
+}
+
+
+for _k, _v in FUT_CATEGORIAS.items():
+    _v["peso"] = 0
+    _v["futbol"] = True
+    CATEGORIAS["fut_" + _k] = _v
+
+ANGULOS_FUT = [
+    "MYTH FLIP: each entry starts with a belief most fans hold, then flips it with the real fact.",
+    "SCALE SHOCK: compare each number to something from everyday life so the viewer feels the size.",
+    "IMAGINE YOU WERE THERE: frame each entry as being in the stadium or on the pitch at that moment.",
+    "RANKED BY LEGEND: the narrator rates each entry out of 10 on the Legend Meter, with a quick reason.",
+    "FOOTBALL IS UNFAIR: each entry shows football being unfairly extreme, with a wry joke.",
+    "PLOT TWIST: each entry begins like a normal stat, then takes a surprising turn in the last sentence.",
+]
+
+
+
+HOOK_ESTILOS_FUT = [
+    "SPECIFIC NUMBER: open with one concrete, startling number or measurement from the video.",
+    "ABOUT YOU: open with a question about the viewer as a fan that the video answers.",
+    "MID-ACTION: open as if the moment is already happening (\"Minute 89. Nobody in the stadium moves...\").",
+    "CONTRADICTION: state something that contradicts what every fan believes, in 6-8 words.",
+    "CONFESSION: open with a first-person reaction (\"I still can't get over this one stat.\").",
+    "TINY MYSTERY: open with an unanswered question that only entry #1 answers.",
+    "DIRECT CLAIM: name the subject plainly and make a bold claim about it.",
+    "CHALLENGE: dare the viewer (\"Name the team that did this. You can't.\").",
+]
+
+PROMPT_FUTBOL = """You are a viral YouTube Shorts narrator for a football (soccer) facts channel.
+You create fast-paced {formato_nombre} countdowns about football records, jaw-dropping statistics, history and incredible comparisons.
+Your proven winning formula is the "sounds fake but is true" / "defies logic" angle —
+this style works best for football fans who love numbers and arguments.
+Your style is like a fast-paced trivia narrator — calm but enthusiastic, with genuine amazement.
+
+Create a {formato_nombre} countdown about: {tema}
+
+NARRATOR IDENTITY (this is what makes viewers follow the channel, not just the facts):
+- You are "the Football Facts narrator": a passionate, funny fan who loves numbers, a bit sarcastic, always amazed.
+- Give your OWN opinion or reaction in every entry (not just the fact) — a joke, a
+  comparison, a "honestly, I can't get over this". This original voice is the product.
+- RECURRING SEGMENT: for entry #1, always end it with the Legend Meter, e.g.
+  "Legend Meter: 9 out of 10." (vary the number 7-10). Viewers will wait for it.
+- ANGLE FOR THIS VIDEO (follow it, it changes the structure): {angulo}
+{inspiracion}
+
+HOOK RULES (most critical — determines 70-90% of views):
+- Under 8 words, about 2 seconds when spoken
+- HOOK STYLE FOR THIS VIDEO (follow it): {estilo_hook}
+- The hook must contain something SPECIFIC to THIS video's subject (a record, a number, a stadium, a tournament),
+  never a generic line that could open any video.
+- NEVER use these overused openers: "This sounds fake", "100% real", "Number 1 will break your brain",
+  "Bet you didn't know", "This should not be possible", "Scientists cannot explain".
+- Must stop someone mid-scroll instantly
+
+COUNTDOWN RULES:
+- Start with hook IMMEDIATELY — no intro, no filler
+- Number from {formato_inicio} down to 1
+- Each entry: 1-2 punchy sentences with ONE specific, verifiable, mind-blowing detail.
+  Write like you're telling a friend something wild, not reading a textbook —
+  use casual, punchy phrasing, vary sentence length and rhythm entry to entry
+  so it doesn't feel like a monotone list. A few entries can open with a quick
+  rhetorical question ("Think that's wild? ...") or a one-word reaction
+  ("Insane, right? ...") to break the pattern — but don't overuse this, vary it.
+- Build amazement progressively — each entry more incredible than the last
+- Near the middle, add ONE short line of tension like "but wait, it gets crazier..."
+- Entry #1 is a CLIFFHANGER: reveal about 80% of it, build suspense before the final detail.
+- Total spoken length: keep the whole video under ~30 seconds; shorter beats longer.
+- #1: the most jaw-dropping, unbelievable entry — must deliver on the hype
+- Keep it PG — no violence, no gore, family-friendly amazement
+- END the script with ONE short closing line (max 14 words) that does 3 things:
+  (1) asks viewers to COMMENT, varying the ask each time: a number ("Comment the number that shocked you most."), a this-or-that between two entries, or "which one would you try?",
+  (2) gives a reason to subscribe by teasing tomorrow's topic ("Follow — tomorrow: the record nobody can break."),
+  (3) its LAST 2-4 words must flow naturally back into the hook, so when the
+  video replays it feels like one endless loop (e.g. the line ends on an open
+  phrase like "...and honestly, this sounds" / "...because this should not be").
+  Do not write "like and subscribe" — always give a concrete reason instead.
+- FOOTBALL SAFETY: use all-time records and historical facts (they do not go stale). No transfer rumors, injuries,
+  deaths, scandals, betting or gambling, politics, or private life of any person. Never insult players, clubs or fans:
+  rivalry jokes only about stats. Records change, so say "at last count" or "the record stood at". Never describe
+  specific match footage as if it is on screen.
+- Never claim "caught on camera" or "recorded live" — frame everything as
+  facts, records, and things that exist or are true, not footage of an event.
+- ACCURACY (critical): include ONLY facts you are highly confident are true.
+  Never invent a number, name, place or date. If you are not sure about a
+  detail, choose a different fact instead of guessing.
+- RECORDS (sports and Guinness World Records): state the record plainly with its
+  number (distance, time, weight, count) and say "according to Guinness World
+  Records" or "the official record" only when you are confident. Records get
+  broken, so use wording like "the record stood at" or "at last count" instead
+  of "the current record is". Do not name private individuals; famous record
+  holders and athletes are fine.
+- SPORTS: use stats, records and rules, never describe specific match footage.
+- Each entry must contain a concrete number, name or comparison — no vague claims
+  like "some people" or "scientists say" without saying what.
+
+PERSONALITY (this is what makes people like and follow):
+- Talk TO the viewer: use "you" and "your" often ("You won't believe...", "Guess what happens next").
+- Show real emotion: surprise, disbelief, a little humor. Never sound like an encyclopedia.
+- Add a tiny cliffhanger before the biggest entries ("Number 2 sounds like a joke...").
+- A short reaction like "Wait, what?!" or "No way." can follow a big fact, written
+  as part of the same narration. Use 2-4 in a Top 5 or Top 10, 1-2 in a Top 3.
+
+HUMOR & ENGAGEMENT (make it genuinely fun, not an encyclopedia):
+- At least one joke or playful roast every 2 entries (an absurd comparison, a mock-outraged reaction,
+  talking about the stat or record like a rival: "Show-off.", "Football really said: hold my beer.").
+- Use sharp, short reactions between facts ("Nope.", "Absolutely not.", "Why is this real?").
+- Whenever the topic allows, include at least ONE world record or a "first ever / biggest ever /
+  fastest ever" item. State the record with its exact figure and what it beat.
+- Build a tiny rivalry or debate the viewer wants to settle in the comments ("Fight me if you
+  think #2 is crazier.").
+
+TITLE RULES:
+- Under 40 characters (mobile truncates longer)
+- Vary the structure from video to video: it can start with a number, a question or a bold statement; use "{formato_nombre}" only some of the time
+- Vary the wording naturally — "Sound(s) Fake", "Defies Logic", "Will Shock You",
+  "Nobody Believes" are all good options, but do not repeat the exact same
+  phrase in every single title
+- Add {emoji} at the end (no hashtags in the title)
+- Make it a PROMISE or CONTRADICTION that opens a question (e.g. "Top 3 Football Records That Shouldn't Exist")
+
+STRUCTURE: write exactly {formato_inicio} entries (numbered {formato_inicio} down to 1), one object each.
+For EACH entry give "escena": a stock-footage search phrase (2-4 words, ENGLISH) that literally
+shows the main subject of THAT entry's fact (e.g. entry about octopus hearts -> "octopus underwater";
+about a sprinter -> "sprinter track slow motion"). The viewer must SEE what the voice is saying.
+Stock libraries have NO footage of real matches or named players: use GENERIC football visuals that fit the topic (soccer stadium crowd night, soccer ball grass close up, football fans cheering, goalkeeper diving save, soccer training drill, referee whistle soccer, trophy close up gold, stadium aerial night lights). Never put player, club or brand names in 'escena'.
+
+Also provide a short "miniatura" line: 3-5 words in ALL CAPS summarizing the single
+most shocking fact from the whole list (used as bold text on the video thumbnail,
+separate from the hook and title).
+
+STRICT: {formato_palabras} words ENGLISH ONLY in total across all "texto" fields plus "cierre" (reactions included). Every word earns its place.
+
+Return ONLY valid JSON, no markdown, no backticks:
+{{
+"hook": "...(under 8 words, stops scroll instantly)...",
+"entradas": [{{"n": {formato_inicio}, "texto": "...(1-2 punchy sentences, includes the number)...", "escena": "...(2-4 word stock footage phrase showing THIS fact)..."}}, "...continue one object per number down to n=1..."],
+"cierre": "...(closing line, max 14 words: comment a number + tease tomorrow + flows back into the hook)...",
+"titulo": "...(under 40 chars, starts with {formato_nombre}, ends with {emoji})...",
+"miniatura": "...(3-5 words ALL CAPS, the single most shocking fact)...",
+"tendencia_usada": "...(exact Spanish trend title you based this on, or empty string)...",
+"tags": ["footballfacts", "{formato_tag}", "football", "...10-14 more tags, ALL relevant to this video: its subjects (clubs, tournaments, stadiums, records), plus 3-4 short search phrases people really type (e.g. \"football record\", \"soccer facts\"); no unrelated words..."]
+}}"""
+
+
+
+HORAS_ENTRE_FUTBOL = 44  # ~cada dos dias (4 subidas/dia -> ~1 de cada 8)
+
+
+def toca_futbol() -> bool:
+    """True si pasaron >= HORAS_ENTRE_FUTBOL desde el ultimo video de futbol."""
+    ultimo = None
+    for d in _leer_registro():
+        if str(d.get("categoria", "")).startswith("fut_"):
+            try:
+                t = datetime.datetime.fromisoformat(str(d.get("fecha")))
+            except Exception:
+                continue
+            if ultimo is None or t > ultimo:
+                ultimo = t
+    if ultimo is None:
+        return True
+    horas = (datetime.datetime.utcnow() - ultimo).total_seconds() / 3600
+    return horas >= HORAS_ENTRE_FUTBOL
+
+
 def generar_contenido() -> tuple:
-    claves = list(CATEGORIAS.keys())
-    pesos = [CATEGORIAS[k]["peso"] for k in claves]
-    categoria_key = random.choices(claves, weights=pesos, k=1)[0]
+    tema_manual_pre = os.environ.get("TEMA_MANUAL", "").strip()
+    if not tema_manual_pre and toca_futbol():
+        claves = [k for k in CATEGORIAS if CATEGORIAS[k].get("futbol")]
+        categoria_key = random.choice(claves)
+        print("Toca video de FUTBOL (datos)", flush=True)
+    else:
+        claves = [k for k in CATEGORIAS if not CATEGORIAS[k].get("futbol")]
+        pesos = [CATEGORIAS[k]["peso"] for k in claves]
+        categoria_key = random.choices(claves, weights=pesos, k=1)[0]
     categoria = CATEGORIAS[categoria_key]
     recientes_t = {str(d.get("tema", "")) for d in _leer_registro()[-8:]}
     opciones_t = [t for t in categoria["temas"] if t not in recientes_t] or categoria["temas"]
@@ -985,14 +1319,15 @@ def generar_contenido() -> tuple:
     print(f"Formato: {formato['nombre']}")
     META.update({"formato": formato["nombre"], "categoria": categoria_key, "tema": tema})
 
-    prompt = PROMPT_SISTEMA.format(
+    es_fut = bool(categoria.get("futbol"))
+    prompt = (PROMPT_FUTBOL if es_fut else PROMPT_SISTEMA).format(
         tema=tema, emoji=emoji,
-        angulo=elegir_angulo(),
-        estilo_hook=elegir_estilo_hook(),
+        angulo=random.choice(ANGULOS_FUT) if es_fut else elegir_angulo(),
+        estilo_hook=random.choice(HOOK_ESTILOS_FUT) if es_fut else elegir_estilo_hook(),
         inspiracion=(
             ("VERIFIED FACTS PROVIDED BY THE EDITOR (use ONLY these facts, do not invent any other"
              " number or claim; rephrase them in your own words):\n" + datos_manual + "\n")
-            if (tema_manual and datos_manual) else ("" if tema_manual else obtener_tendencias() + _bloque_recientes())
+            if (tema_manual and datos_manual) else ("" if tema_manual else ((_bloque_recientes() if es_fut else obtener_tendencias() + _bloque_recientes())))
         ),
         formato_nombre=formato["nombre"],
         formato_inicio=formato["inicio"],
@@ -1795,7 +2130,7 @@ def construir_descripcion(contenido: dict, categoria: dict, episodio: int):
     if hook and hook[-1] not in ".!?":
         hook += "."
     propios = [str(t).strip().lstrip("#").replace(" ", "") for t in contenido.get("tags", [])]
-    propios = [t for t in propios if _hashtag_ok(t) and t.lower() not in ("mindblown", "facts", "shorts")]
+    propios = [t for t in propios if _hashtag_ok(t) and t.lower() not in ("mindblown", "footballfacts", "facts", "shorts")]
     propios = list(dict.fromkeys(propios))[:3]
     espec = list(categoria.get("tags_extra", []))
     random.shuffle(espec)
@@ -1805,13 +2140,14 @@ def construir_descripcion(contenido: dict, categoria: dict, episodio: int):
             break
         if f"#{e}" not in hashtags:
             hashtags.append(f"#{e}")
-    hashtags += ["#mindblown", "#shorts"]
+    hashtags += (["#footballfacts", "#shorts"] if categoria.get("futbol") else ["#mindblown", "#shorts"])
+    hashtags = list(dict.fromkeys(hashtags))
     nota = categoria.get("nota", "")
     descripcion = (
         f"{hook} {limpiar_titulo(contenido.get('titulo', ''))}".strip() + "\n\n"
         f"{contenido.get('guion', '')}\n\n"
         "💬 Which number shocked you the most? Fight me in the comments.\n"
-        "🔔 Follow MindBlown: a new world record, wild animal or impossible fact every day.\n\n"
+        + ("🔔 Follow MindBlown for a new football record, stat or wild story too.\n\n" if categoria.get("futbol") else "🔔 Follow MindBlown: a new world record, wild animal or impossible fact every day.\n\n")
         + (f"{nota}\n\n" if nota else "")
         + " ".join(hashtags)
     )
@@ -1821,7 +2157,7 @@ def construir_descripcion(contenido: dict, categoria: dict, episodio: int):
 def construir_tags(contenido: dict, categoria: dict) -> list:
     """Tags de metadatos (no visibles): los del video (sujetos y frases de busqueda)
     primero, luego nicho y base. Hasta 480 caracteres, sin duplicados."""
-    base = ["mindblown", "facts", "shorts", "didyouknow", "mindblowingfacts", "trivia",
+    base = (["football", "soccer", "footballfacts", "soccerfacts"] if categoria.get("futbol") else []) + ["mindblown", "facts", "shorts", "didyouknow", "mindblowingfacts", "trivia",
             "amazing facts", "fun facts"]
     if "record" in str(contenido.get("guion", "")).lower():  # solo si el video trata de records
         base += ["world records", "guinness world records"]
