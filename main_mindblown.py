@@ -1,9 +1,28 @@
 """
-MindBlown - Pipeline Top 10 Viral Moments - Version 1.3
+MindBlown - Pipeline Top 10 Viral Moments - Version 1.7
 
 Top 10 de datos, records y comparaciones extremas.
 Todo con material libre de derechos de Pexels.
 Sin copyright, alta viralidad, formato entretenido.
+
+Novedades v1.4:
+- Los pesos de las categorias se ajustan solos segun las vistas reales (YouTube API).
+- Subtitulos sincronizados palabra a palabra (Whisper word_timestamps).
+- Idioma del video declarado como ingles (defaultLanguage / defaultAudioLanguage).
+
+Novedades v1.5:
+- Los hooks con mas vistas del canal se pasan al prompt como patron a imitar (sin copiar palabras).
+- Interruptor para pausar el futbol (FUTBOL_ACTIVO=0).
+Variables de entorno opcionales: FUTBOL_ACTIVO, YOUTUBE_API_KEY.
+
+Novedades v1.6:
+- Control de ritmo: separacion minima entre videos (MIN_HORAS_ENTRE_VIDEOS).
+- El angulo y el estilo de gancho no se repiten en los ultimos 3 videos (menos 'plantilla').
+Saltar el control de ritmo: TEMA_MANUAL (ejecucion manual) o FORZAR_PUBLICACION=1.
+
+Novedades v1.7:
+- 3 videos al dia, uno por franja: 11, 15 y 19 h de EE. UU. Este (HORAS_PUBLICACION_ET).
+- Nunca se publica de madrugada (antes de la primera franja).
 """
 import os
 import datetime
@@ -450,6 +469,83 @@ def _bloque_recientes(n: int = 14) -> str:
     return bloque
 
 
+# ===== APRENDIZAJE POR RENDIMIENTO (v1.4) =====
+MEJORES_HOOKS = []  # se rellena en ajustar_pesos_por_rendimiento()
+
+
+def _bloque_mejores_hooks() -> str:
+    """Los hooks de los videos con mas vistas, como PATRON a imitar (no a copiar)."""
+    if not MEJORES_HOOKS:
+        return ""
+    lista = "\n".join(f"- {h}" for h in MEJORES_HOOKS)
+    return ("HOOKS THAT PERFORMED BEST ON THIS CHANNEL (learn the PATTERN: how specific, how short,"
+            " what emotion; do NOT reuse their words, subject or structure):\n" + lista + "\n")
+
+
+def vistas_de_videos(ids: list) -> dict:
+    """Vistas actuales de una lista de videos (YouTube Data API). Cuesta 1 unidad
+    de cuota por cada 50 videos. Sin YOUTUBE_API_KEY devuelve {}."""
+    clave = os.environ.get("YOUTUBE_API_KEY", "").strip()
+    if not clave or not ids:
+        return {}
+    out = {}
+    for i in range(0, len(ids), 50):
+        try:
+            r = requests.get("https://www.googleapis.com/youtube/v3/videos",
+                             params={"part": "statistics", "id": ",".join(ids[i:i + 50]),
+                                     "key": clave}, timeout=30)
+            if r.status_code != 200:
+                print(f"Aviso vistas: HTTP {r.status_code}", flush=True)
+                continue
+            for it in r.json().get("items", []):
+                out[it["id"]] = int(it.get("statistics", {}).get("viewCount", 0))
+        except Exception as e:
+            print(f"Aviso vistas: {e}", flush=True)
+    return out
+
+
+def ajustar_pesos_por_rendimiento(min_videos: int = 3, horas_min: int = 48):
+    """Sube el peso de las categorias con mas vistas medias y baja el de las flojas.
+    Solo cuenta videos con >= horas_min de vida y categorias con >= min_videos.
+    No se acumula: los pesos base se reinician en cada ejecucion."""
+    ahora = datetime.datetime.utcnow()
+    maduros = []
+    for d in _leer_registro():
+        try:
+            t = datetime.datetime.fromisoformat(str(d["fecha"]))
+        except Exception:
+            continue
+        if d.get("video_id") and d.get("categoria") and (ahora - t).total_seconds() > horas_min * 3600:
+            maduros.append(d)
+    maduros = maduros[-150:]
+    vistas = vistas_de_videos([d["video_id"] for d in maduros])
+    if not vistas:
+        return
+    # Hooks de los 3 videos con mas vistas (solo videos que no son de futbol).
+    ranking = sorted((d for d in maduros if d["video_id"] in vistas and d.get("hook")
+                      and not str(d.get("categoria", "")).startswith("fut_")),
+                     key=lambda d: vistas[d["video_id"]], reverse=True)
+    MEJORES_HOOKS[:] = [str(d["hook"]).strip() for d in ranking[:3]
+                        if vistas[d["video_id"]] > 0]
+    por_cat = {}
+    for d in maduros:
+        if d["video_id"] in vistas:
+            por_cat.setdefault(d["categoria"], []).append(vistas[d["video_id"]])
+    medias = {c: sum(v) / len(v) for c, v in por_cat.items()
+              if len(v) >= min_videos and c in CATEGORIAS and not CATEGORIAS[c].get("futbol")}
+    if len(medias) < 2:
+        print("Pesos por rendimiento: aun no hay datos suficientes", flush=True)
+        return
+    media_global = sum(medias.values()) / len(medias)
+    if media_global <= 0:
+        return
+    for c, m in medias.items():
+        factor = max(0.5, min(2.0, m / media_global))
+        CATEGORIAS[c]["peso"] = max(0.3, CATEGORIAS[c]["peso"] * factor)
+    print("Pesos ajustados por rendimiento: " +
+          " | ".join(f"{c}={CATEGORIAS[c]['peso']:.1f}" for c in medias), flush=True)
+
+
 FEEDS_TRENDS_GEO = ["MX", "ES", "AR", "CO"]
 BUSQUEDAS_NOTICIAS = [
     "animales", "descubren especie", "ciencia descubrimiento", "récord mundial",
@@ -766,14 +862,22 @@ CTA_MITAD = [
 ]
 
 
+def _elegir_sin_repetir(opciones: list, campo: str, n: int = 3) -> str:
+    """Elige al azar una opcion cuya etiqueta (texto antes de ':') no se uso en los
+    ultimos n videos. Menos parecido entre videos = menos riesgo de 'contenido plantilla'."""
+    recientes = {str(d.get(campo, "")) for d in _leer_registro()[-n:]}
+    libres = [o for o in opciones if o.split(":")[0] not in recientes] or opciones
+    return random.choice(libres)
+
+
 def elegir_estilo_hook() -> str:
-    h = random.choice(HOOK_ESTILOS)
+    h = _elegir_sin_repetir(HOOK_ESTILOS, "estilo_hook")
     META["estilo_hook"] = h.split(":")[0]
     return h
 
 
 def elegir_angulo() -> str:
-    a = random.choice(ANGULOS)
+    a = _elegir_sin_repetir(ANGULOS, "angulo")
     META["angulo"] = a.split(":")[0]
     return a
 
@@ -891,7 +995,7 @@ Return ONLY valid JSON, no markdown, no backticks:
 "titulo": "...(under 40 chars, starts with {formato_nombre}, ends with {emoji})...",
 "miniatura": "...(3-5 words ALL CAPS, the single most shocking fact)...",
 "tendencia_usada": "...(exact Spanish trend title you based this on, or empty string)...",
-"tags": ["mindblown", "{formato_tag}", "facts", "...10-14 more tags, ALL relevant to this video: its subjects (animals, places, records), plus 3-4 short search phrases people really type (e.g. \"world record\", \"animal facts\"); no unrelated words..."]
+"tags": ["mindblown", "{formato_tag}", "facts", "...10-14 more tags, ALL relevant to this video: its subjects (animals, places, records), plus 3-4 short search phrases people really type (e.g. \\"world record\\", \\"animal facts\\"); no unrelated words..."]
 }}"""
 
 
@@ -1265,12 +1369,13 @@ Return ONLY valid JSON, no markdown, no backticks:
 "titulo": "...(under 40 chars, starts with {formato_nombre}, ends with {emoji})...",
 "miniatura": "...(3-5 words ALL CAPS, the single most shocking fact)...",
 "tendencia_usada": "...(exact Spanish trend title you based this on, or empty string)...",
-"tags": ["footballfacts", "{formato_tag}", "football", "...10-14 more tags, ALL relevant to this video: its subjects (clubs, tournaments, stadiums, records), plus 3-4 short search phrases people really type (e.g. \"football record\", \"soccer facts\"); no unrelated words..."]
+"tags": ["footballfacts", "{formato_tag}", "football", "...10-14 more tags, ALL relevant to this video: its subjects (clubs, tournaments, stadiums, records), plus 3-4 short search phrases people really type (e.g. \\"football record\\", \\"soccer facts\\"); no unrelated words..."]
 }}"""
 
 
 
-HORAS_ENTRE_FUTBOL = 44  # ~cada dos dias (4 subidas/dia -> ~1 de cada 8)
+HORAS_ENTRE_FUTBOL = int(os.environ.get("HORAS_ENTRE_FUTBOL", "44"))  # como antes: ~cada dos dias
+FUTBOL_ACTIVO = os.environ.get("FUTBOL_ACTIVO", "1").strip() != "0"  # FUTBOL_ACTIVO=0 lo pausa
 
 
 def toca_futbol() -> bool:
@@ -1291,8 +1396,14 @@ def toca_futbol() -> bool:
 
 
 def generar_contenido() -> tuple:
+    # v1.4: ajusta los pesos de las categorias segun las vistas reales.
+    try:
+        ajustar_pesos_por_rendimiento()
+    except Exception as e:
+        print(f"Aviso pesos por rendimiento: {e}", flush=True)
+
     tema_manual_pre = os.environ.get("TEMA_MANUAL", "").strip()
-    if not tema_manual_pre and toca_futbol():
+    if not tema_manual_pre and FUTBOL_ACTIVO and toca_futbol():
         claves = [k for k in CATEGORIAS if CATEGORIAS[k].get("futbol")]
         categoria_key = random.choice(claves)
         print("Toca video de FUTBOL (datos)", flush=True)
@@ -1327,7 +1438,8 @@ def generar_contenido() -> tuple:
         inspiracion=(
             ("VERIFIED FACTS PROVIDED BY THE EDITOR (use ONLY these facts, do not invent any other"
              " number or claim; rephrase them in your own words):\n" + datos_manual + "\n")
-            if (tema_manual and datos_manual) else ("" if tema_manual else ((_bloque_recientes() if es_fut else obtener_tendencias() + _bloque_recientes())))
+            if (tema_manual and datos_manual) else ("" if tema_manual else ((_bloque_recientes() if es_fut else obtener_tendencias() + _bloque_recientes())
+                                                  + ("" if es_fut else _bloque_mejores_hooks())))
         ),
         formato_nombre=formato["nombre"],
         formato_inicio=formato["inicio"],
@@ -1557,11 +1669,42 @@ def generar_audio(texto: str, salida: str = "audio_mindblown.mp3", genero: str =
 
 def transcribir(audio_path: str):
     modelo = whisper.load_model("base")
-    resultado = modelo.transcribe(audio_path, language="en")["segments"]
+    # v1.4: word_timestamps=True da el tiempo exacto de cada palabra para
+    # sincronizar los subtitulos con la voz.
+    resultado = modelo.transcribe(audio_path, language="en", word_timestamps=True)["segments"]
     del modelo
     import gc
     gc.collect()
     return resultado
+
+
+def grupos_de_subtitulos(segmentos, tam: int = 3) -> list:
+    """Devuelve [(texto, inicio, fin)] en grupos de `tam` palabras. Usa los tiempos
+    por palabra de Whisper; si un segmento no los trae, reparte el tiempo de forma
+    uniforme (comportamiento anterior)."""
+    out = []
+    for seg in segmentos:
+        ws = [w for w in seg.get("words", []) if str(w.get("word", "")).strip()]
+        if ws:
+            for i in range(0, len(ws), tam):
+                g = ws[i:i + tam]
+                out.append([" ".join(w["word"].strip() for w in g),
+                            float(g[0]["start"]), float(g[-1]["end"])])
+        else:
+            palabras = seg["text"].strip().split()
+            if not palabras:
+                continue
+            dp = (seg["end"] - seg["start"]) / len(palabras)
+            for i in range(0, len(palabras), tam):
+                g = palabras[i:i + tam]
+                out.append([" ".join(g), seg["start"] + i * dp,
+                            seg["start"] + (i + len(g)) * dp])
+    # Duracion minima legible y sin solapes con el grupo siguiente.
+    for k, g in enumerate(out):
+        g[2] = max(g[2], g[1] + 0.25)
+        if k + 1 < len(out) and g[2] > out[k + 1][1] and out[k + 1][1] > g[1] + 0.1:
+            g[2] = out[k + 1][1]
+    return [tuple(g) for g in out]
 
 
 def _buscar_clips(consulta, headers, carpeta, indice, ids_evitar, ids_usados_out, por_consulta=15):
@@ -1836,44 +1979,35 @@ def armar_video(clips_por_escena, pool_generico, imagenes_ia, audio_path,
     # una sola palabra suelta y confusa tipo "DON'T" o "SALTWATER".
     TAMANO_GRUPO = 3
 
-    for seg in segmentos:
-        palabras = seg["text"].strip().split()
-        if not palabras:
+    # v1.4: cada grupo aparece y desaparece segun el tiempo REAL de sus palabras
+    # (Whisper word_timestamps), no con un reparto uniforme del segmento.
+    for texto_grupo, ini, fin in grupos_de_subtitulos(segmentos, TAMANO_GRUPO):
+        t_inicio = ini + DURACION_HOOK
+        t_fin = fin + DURACION_HOOK
+        grupo = texto_grupo.split()
+        if not grupo:
             continue
-        dur_total_seg = seg["end"] - seg["start"]
-        dur_palabra = dur_total_seg / max(len(palabras), 1)
 
-        grupos = [
-            palabras[i:i + TAMANO_GRUPO]
-            for i in range(0, len(palabras), TAMANO_GRUPO)
-        ]
-        j = 0
-        for grupo in grupos:
-            t_inicio = seg["start"] + DURACION_HOOK + j * dur_palabra
-            t_fin = t_inicio + dur_palabra * len(grupo)
-            j += len(grupo)
+        contiene_numero = any(
+            any(n in p for n in ["10","9","8","7","6","5","4","3","2","1"])
+            for p in grupo
+        )
+        contiene_clave = any(
+            p.lower().strip(".,!?") in PALABRAS_CLAVE for p in grupo
+        )
+        color = "#FFD700" if contiene_numero else (color_sub if contiene_clave else "white")
+        tam = 72 if len(grupo) > 1 else 88
 
-            texto_grupo = " ".join(grupo)
-            contiene_numero = any(
-                any(n in p for n in ["10","9","8","7","6","5","4","3","2","1"])
-                for p in grupo
-            )
-            contiene_clave = any(
-                p.lower().strip(".,!?") in PALABRAS_CLAVE for p in grupo
-            )
-            color = "#FFD700" if contiene_numero else (color_sub if contiene_clave else "white")
-            tam = 72 if len(grupo) > 1 else 88
-
-            subtitulos.append(crear_texto(
-                texto_grupo.upper(), tam, "black", "black", 4, RESOLUCION[0]-100
-            ).set_start(t_inicio).set_end(t_fin).set_position(
-                (RESOLUCION[0]//2 - 3 - (RESOLUCION[0]-100)//2, int(RESOLUCION[1] * 0.70) + 3)
-            ))
-            subtitulos.append(crear_texto(
-                texto_grupo.upper(), tam, color, "black", 2, RESOLUCION[0]-100
-            ).set_start(t_inicio).set_end(t_fin).set_position(
-                ("center", 0.70), relative=True
-            ))
+        subtitulos.append(crear_texto(
+            texto_grupo.upper(), tam, "black", "black", 4, RESOLUCION[0]-100
+        ).set_start(t_inicio).set_end(t_fin).set_position(
+            (RESOLUCION[0]//2 - 3 - (RESOLUCION[0]-100)//2, int(RESOLUCION[1] * 0.70) + 3)
+        ))
+        subtitulos.append(crear_texto(
+            texto_grupo.upper(), tam, color, "black", 2, RESOLUCION[0]-100
+        ).set_start(t_inicio).set_end(t_fin).set_position(
+            ("center", 0.70), relative=True
+        ))
 
     dur_cta = min(3.0, duracion_video)
     t_inicio_cta = duracion_video - dur_cta
@@ -2057,22 +2191,25 @@ def subir_youtube(video_path, titulo, descripcion, tags, miniatura_path=None,
     )
     youtube = build("youtube", "v3", credentials=creds)
 
-    def _body(con_sintetico):
+    def _body(con_sintetico, con_idioma=True):
         status = {"privacyStatus": "public", "selfDeclaredMadeForKids": False}
         if con_sintetico:
             status["containsSyntheticMedia"] = True  # imagenes de IA realistas
-        return {
-            "snippet": {"title": titulo[:100], "description": descripcion[:5000],
-                        "tags": tags, "categoryId": "24"},
-            "status": status,
-        }
+        snippet = {"title": titulo[:100], "description": descripcion[:5000],
+                   "tags": tags, "categoryId": "24"}
+        if con_idioma:
+            # v1.4: declara el idioma del video (ayuda a YouTube y al doblaje automatico).
+            snippet["defaultLanguage"] = "en"
+            snippet["defaultAudioLanguage"] = "en"
+        return {"snippet": snippet, "status": status}
 
     con_sintetico = bool(sintetico)
+    con_idioma = True
     respuesta, ultimo_error = None, None
     for intento in range(4):
         try:
             request = youtube.videos().insert(
-                part="snippet,status", body=_body(con_sintetico),
+                part="snippet,status", body=_body(con_sintetico, con_idioma),
                 media_body=MediaFileUpload(video_path, chunksize=-1, resumable=True)
             )
             respuesta = request.execute()
@@ -2084,6 +2221,10 @@ def subir_youtube(video_path, titulo, descripcion, tags, miniatura_path=None,
             # Si la API rechaza el campo de contenido sintetico, reintenta sin el.
             if con_sintetico and "containsSyntheticMedia" in texto:
                 con_sintetico = False
+                continue
+            # Si rechaza los campos de idioma, reintenta sin ellos.
+            if con_idioma and ("defaultLanguage" in texto or "defaultAudioLanguage" in texto):
+                con_idioma = False
                 continue
             # Errores que no se arreglan reintentando (cuota, credenciales).
             if any(k in texto for k in ("quotaExceeded", "invalid_grant", "forbidden", "uploadLimitExceeded")):
@@ -2172,8 +2313,65 @@ def construir_tags(contenido: dict, categoria: dict) -> list:
     return tags
 
 
+# ===== RITMO DE PUBLICACION (v1.7): 3 videos al dia en 3 franjas =====
+# Horas de inicio de cada franja, en hora de EE. UU. Este (ET). El video sale ~15-20 min
+# despues de empezar la ejecucion. Elegidas con los estudios de 2026 sobre Shorts:
+#   11 h -> mañana/mediodia (franja 8 h-mediodia)
+#   15 h -> tarde (franja 2-6 PM y viernes 4-7 PM, la mas fuerte en varios estudios)
+#   19 h -> noche temprana (franja 6-10 PM entre semana)
+# Cambia con HORAS_PUBLICACION_ET="11,15,19". Vacio = sin franjas (solo separacion minima).
+HORAS_PUBLICACION_ET = [int(h) for h in os.environ.get("HORAS_PUBLICACION_ET", "11,15,19").split(",")
+                        if h.strip().isdigit()]
+# Separacion minima entre dos videos (evita dos seguidos si el cron dispara varias veces).
+MIN_HORAS_ENTRE_VIDEOS = float(os.environ.get("MIN_HORAS_ENTRE_VIDEOS", "3"))
+
+
+def _zona_et():
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo("America/New_York")
+    except Exception:
+        return datetime.timezone(datetime.timedelta(hours=-5))  # respaldo: EST sin horario de verano
+
+
+def puede_publicar_ahora() -> bool:
+    """False si hay que salir sin generar nada. Un video por franja: en cada ejecucion se
+    cuentan las franjas ya abiertas hoy (hora ET) y los videos ya subidos hoy; solo se publica
+    si hay mas franjas abiertas que videos. Asi funciona con cualquier cron (el video sale en
+    la primera ejecucion despues de que abre la franja) y de madrugada no se publica.
+    Si no se puede leer el registro, deja pasar (falla abierto)."""
+    if os.environ.get("TEMA_MANUAL", "").strip() or os.environ.get("FORZAR_PUBLICACION", "").strip() == "1":
+        return True
+    utc = datetime.timezone.utc
+    et = _zona_et()
+    ahora = datetime.datetime.now(utc)
+    ahora_et = ahora.astimezone(et)
+    subidas = []
+    for d in _leer_registro():
+        try:
+            subidas.append(datetime.datetime.fromisoformat(str(d.get("fecha"))).replace(tzinfo=utc))
+        except Exception:
+            continue
+    if subidas:
+        horas = (ahora - max(subidas)).total_seconds() / 3600
+        if horas < MIN_HORAS_ENTRE_VIDEOS:
+            print(f"Ritmo: el ultimo video fue hace {horas:.1f} h (minimo {MIN_HORAS_ENTRE_VIDEOS:g} h). "
+                  "Se sale sin gastar recursos.", flush=True)
+            return False
+    if HORAS_PUBLICACION_ET:
+        subidas_hoy = sum(1 for t in subidas if t.astimezone(et).date() == ahora_et.date())
+        franjas_abiertas = sum(1 for h in HORAS_PUBLICACION_ET if ahora_et.hour >= h)
+        if subidas_hoy >= franjas_abiertas:
+            print(f"Franjas: son las {ahora_et:%H:%M} ET, franjas abiertas hoy {franjas_abiertas}, "
+                  f"videos de hoy {subidas_hoy}. Todavia no toca otro.", flush=True)
+            return False
+    return True
+
+
 def main():
     print("MindBlown - Pipeline Top 10 Viral Moments")
+    if not puede_publicar_ahora():
+        return
     episodio = leer_contador()
     print(f"Episodio numero: {episodio}")
 
