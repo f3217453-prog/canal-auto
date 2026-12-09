@@ -1,5 +1,5 @@
 """
-MindBlown - Pipeline Top 10 Viral Moments - Version 1.7
+MindBlown - Pipeline Top 10 Viral Moments - Version 1.8
 
 Top 10 de datos, records y comparaciones extremas.
 Todo con material libre de derechos de Pexels.
@@ -23,6 +23,17 @@ Saltar el control de ritmo: TEMA_MANUAL (ejecucion manual) o FORZAR_PUBLICACION=
 Novedades v1.7:
 - 3 videos al dia, uno por franja: 11, 15 y 19 h de EE. UU. Este (HORAS_PUBLICACION_ET).
 - Nunca se publica de madrugada (antes de la primera franja).
+
+Novedades v1.8 (a partir de la auditoria del canal):
+- Anti-repeticion en codigo: si el titulo propuesto repite uno ya publicado (mismo titulo, o
+  mismo tema concreto en los ultimos 30 dias) se pide otro a Gemini. Antes solo se le pedia 'por favor'.
+- Titulos rotos (cortados, muy cortos, terminados en 'of', 'the', "Shouldn"...) se rechazan y se
+  regeneran. limpiar_titulo ya no corta a mitad de palabra.
+- Futbol cada ~24 h (antes 44): los 3 Shorts de futbol de la muestra estaban entre los 8 mas vistos.
+  Es una prueba: vuelve al valor anterior con HORAS_ENTRE_FUTBOL=44.
+- El registro se lee de GitHub una sola vez por ejecucion (antes ~10 llamadas).
+- Arreglo: el historial de clips de Pexels conserva los IDs MAS RECIENTES (antes, al ser un set,
+  recortaba un subconjunto al azar).
 """
 import os
 import datetime
@@ -420,8 +431,14 @@ CONSULTAS_TENDENCIA = [
 ]
 
 
+_REGISTRO_CACHE = None  # v1.8: el registro se lee de GitHub una sola vez por ejecucion
+
+
 def _leer_registro() -> list:
     """Registros de videos anteriores (repo de GitHub + copia local)."""
+    global _REGISTRO_CACHE
+    if _REGISTRO_CACHE is not None:
+        return list(_REGISTRO_CACHE)
     lineas = []
     try:
         repo = os.environ.get("GITHUB_REPOSITORY", "")
@@ -445,7 +462,8 @@ def _leer_registro() -> list:
             out.append(json.loads(l))
         except Exception:
             continue
-    return out
+    _REGISTRO_CACHE = out
+    return list(out)
 
 
 def _fuentes_usadas() -> set:
@@ -467,6 +485,104 @@ def _bloque_recientes(n: int = 14) -> str:
         bloque += ("RECENT HOOKS (your hook must NOT reuse their first words, wording or pattern):\n"
                    + "\n".join(f"- {h}" for h in hooks) + "\n")
     return bloque
+
+
+# ===== CALIDAD DE TITULOS Y ANTI-REPETICION (v1.8) =====
+_TIT_STOP = {
+    "top", "the", "a", "an", "of", "that", "who", "to", "in", "on", "at", "for", "with", "and",
+    "or", "but", "is", "was", "by", "from", "as", "you", "your", "this", "these", "those", "it",
+    "its", "are", "be", "than", "more", "most",
+}
+_TIT_GANCHO = {
+    "defy", "defies", "logic", "physics", "biology", "sound", "sounds", "fake", "jokes", "like",
+    "nobody", "can", "explain", "unbeatable", "impossible", "insane", "bizarre", "facts", "fact",
+    "secrets", "secret", "actually", "unfair", "wild", "extremes", "extreme", "records", "record",
+    "real", "true", "shouldnt", "exist", "believe", "wont", "cant", "shock", "shocking", "crazy",
+    "unbelievable", "mind", "blowing",
+}
+# Palabras con las que un titulo completo NO termina (frase cortada).
+_TIT_COLGANTES = {
+    "the", "a", "an", "of", "to", "in", "on", "at", "for", "with", "and", "or", "but", "is", "was",
+    "are", "were", "by", "from", "as", "who", "that", "this", "these", "those", "his", "her",
+    "their", "its", "my", "your", "our", "than", "into", "about",
+}
+# Restos de contracciones cortadas en el apostrofe: "Shouldn't" -> "Shouldn".
+_TIT_RESTOS = {
+    "shouldn", "couldn", "wouldn", "didn", "isn", "aren", "wasn", "weren", "hasn", "haven",
+    "hadn", "doesn", "mustn", "needn", "won", "don", "can", "ain",
+}
+_EMOJI_FIN = re.compile("(?:\\s*[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]+)+\\s*$")
+
+
+def _tokens_titulo(t: str) -> list:
+    t = t.lower()
+    t = re.sub(r"[\u2019']", "", t)
+    t = re.sub(r"#\w+", " ", t)
+    t = re.sub(r"[^a-z0-9\s]", " ", t)
+    return [w for w in t.split() if not w.isdigit()]
+
+
+def _raiz(w: str) -> str:
+    if len(w) > 4 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 3 and w.endswith("s") and not w.endswith("ss"):
+        return w[:-1]
+    return w
+
+
+def _clave_titulo(t: str) -> str:
+    return " ".join(_raiz(w) for w in _tokens_titulo(t))
+
+
+def _tema_titulo(t: str) -> set:
+    return {_raiz(w) for w in _tokens_titulo(t) if w not in _TIT_STOP and w not in _TIT_GANCHO}
+
+
+def titulo_roto(titulo: str) -> str:
+    """Devuelve el motivo si el titulo no es publicable (cortado, muy corto...), o ''."""
+    cuerpo = _EMOJI_FIN.sub("", titulo or "").strip()
+    palabras = [w for w in cuerpo.split() if re.search(r"[A-Za-z0-9]", w)]
+    if len(palabras) < 3:
+        return f"muy corto ({len(palabras)} palabras)"
+    ultima = re.sub(r"[^a-z]", "", palabras[-1].lower())
+    if ultima in _TIT_COLGANTES:
+        return f"termina en '{ultima}' (frase cortada)"
+    if ultima in _TIT_RESTOS and not palabras[-1].endswith(("?", "!", ".")):
+        return f"termina en '{ultima}' (contraccion cortada)"
+    if cuerpo.endswith(("'", ":", ",", "-", "(", "/")):
+        return "termina en signo suelto"
+    if cuerpo.count("(") != cuerpo.count(")"):
+        return "parentesis sin cerrar"
+    return ""
+
+
+def titulo_repetido(titulo: str, dias: int = 30, umbral: float = 0.6) -> str:
+    """Devuelve el motivo si el titulo repite uno ya publicado, o ''.
+    - Mismo titulo (ignorando numeros): siempre.
+    - Mismo tema concreto (>= 2 palabras de tema en comun): solo dentro de `dias` dias.
+    Los titulos genericos de una sola palabra de tema ('Football Facts...') solo se bloquean
+    si son identicos, para no penalizar formatos que funcionan."""
+    clave, tema = _clave_titulo(titulo), _tema_titulo(titulo)
+    limite = datetime.datetime.utcnow() - datetime.timedelta(days=dias)
+    for d in _leer_registro():
+        previo = str(d.get("titulo", ""))
+        if not previo:
+            continue
+        if _clave_titulo(previo) == clave:
+            return f"mismo titulo que '{previo}'"
+        try:
+            t = datetime.datetime.fromisoformat(str(d.get("fecha")))
+        except Exception:
+            continue
+        if t < limite:
+            continue
+        tema_prev = _tema_titulo(previo)
+        if len(tema) >= 2 and len(tema_prev) >= 2:
+            sim = len(tema & tema_prev) / len(tema | tema_prev)
+            if sim >= umbral:
+                return f"tema parecido a '{previo}' (similitud {sim:.2f})"
+    return ""
+# ===== FIN CALIDAD DE TITULOS Y ANTI-REPETICION =====
 
 
 # ===== APRENDIZAJE POR RENDIMIENTO (v1.4) =====
@@ -1374,7 +1490,9 @@ Return ONLY valid JSON, no markdown, no backticks:
 
 
 
-HORAS_ENTRE_FUTBOL = int(os.environ.get("HORAS_ENTRE_FUTBOL", "44"))  # como antes: ~cada dos dias
+# v1.8: 24 h (antes 44). Los 3 Shorts de futbol de la muestra estaban entre los 8 mas vistos.
+# Es una prueba: para volver al ritmo anterior, HORAS_ENTRE_FUTBOL=44 en el workflow.
+HORAS_ENTRE_FUTBOL = int(os.environ.get("HORAS_ENTRE_FUTBOL", "24"))
 FUTBOL_ACTIVO = os.environ.get("FUTBOL_ACTIVO", "1").strip() != "0"  # FUTBOL_ACTIVO=0 lo pausa
 
 
@@ -1501,6 +1619,21 @@ def generar_contenido() -> tuple:
                     print(f"Guion demasiado largo ({n_pal} > {tope} palabras): reintento mas corto", flush=True)
                     time.sleep(3)
                     continue
+                # v1.8: titulo roto o repetido -> se pide otro (el ultimo intento se acepta
+                # para no quedarse sin publicar). En ejecuciones manuales no se aplica.
+                if not tema_manual:
+                    titulo_prop = limpiar_titulo(contenido.get("titulo", ""))
+                    problema = titulo_roto(titulo_prop) or titulo_repetido(titulo_prop)
+                    if problema and intento < 2:
+                        print(f"Titulo rechazado ({problema}): '{titulo_prop}'. Pido otro.", flush=True)
+                        body["contents"][0]["parts"][0]["text"] = (
+                            prompt + "\nIMPORTANT: your previous title ('" + titulo_prop + "') was rejected: "
+                            + problema + ". Choose a clearly different subject and write a complete,"
+                            " specific title (never end on a connector word or cut a word in half).\n")
+                        time.sleep(3)
+                        continue
+                    if problema:
+                        print(f"Aviso: se acepta el titulo pese a '{problema}' (ultimo intento).", flush=True)
                 contenido = verificar_datos(contenido)
                 usada = str(contenido.get("tendencia_usada", "")).strip()
                 # Solo vale si es uno de los temas reales que se le dieron (antes el modelo
@@ -2143,13 +2276,24 @@ def actualizar_historial_clips(ids_usados_nuevos: set, ids_previos: set):
     if not repo or not token:
         return
     try:
-        combinados = list(ids_previos.union(ids_usados_nuevos))
-        # Nos quedamos solo con los mas recientes para no crecer sin limite
-        combinados = combinados[-HISTORIAL_MAX:]
         url = f"https://api.github.com/repos/{repo}/contents/historial_clips.json"
         headers = {"Authorization": f"token {token}"}
         r = requests.get(url, headers=headers, timeout=15)
         sha = r.json().get("sha") if r.status_code == 200 else None
+        # v1.8: se conserva el ORDEN del archivo (antiguos primero, nuevos al final) para que
+        # [-HISTORIAL_MAX:] se quede con los mas recientes. Con un set quedaba un subconjunto
+        # al azar.
+        previos = []
+        if r.status_code == 200:
+            try:
+                previos = [str(x) for x in json.loads(base64.b64decode(r.json()["content"]).decode())]
+            except Exception:
+                previos = []
+        if not previos:
+            previos = [str(x) for x in ids_previos]
+        vistos = set(previos)
+        nuevos = [str(i) for i in ids_usados_nuevos if str(i) not in vistos]
+        combinados = (previos + nuevos)[-HISTORIAL_MAX:]
         contenido_b64 = base64.b64encode(json.dumps(combinados).encode()).decode()
         body = {"message": "Actualizar historial de clips", "content": contenido_b64}
         if sha:
@@ -2250,12 +2394,20 @@ def subir_youtube(video_path, titulo, descripcion, tags, miniatura_path=None,
 
 
 def limpiar_titulo(titulo: str) -> str:
-    """Titulo sin numero de episodio ni hashtags (gastan caracteres y no atraen)."""
-    t = re.sub(r"#\w+", "", titulo or "").strip()
-    t = re.sub(r"\s+", " ", t)
+    """Titulo sin numero de episodio, hashtags ni markdown (gastan caracteres y no atraen).
+    v1.8: si pasa de 60 caracteres se corta en el ultimo espacio, nunca a mitad de palabra
+    (titulo_roto() detecta despues si quedo una frase colgando)."""
+    t = re.sub(r"#\w+", "", titulo or "")
+    t = re.sub(r"[*_`]+", "", t)
+    t = re.sub(r"\s+", " ", t).strip(" \t\"")
     if not t:
         t = "Top 3 Facts That Sound Fake 😱"
-    return t[:60]
+    if len(t) > 60:
+        corte = t[:60]
+        if " " in corte:
+            corte = corte.rsplit(" ", 1)[0]
+        t = corte.rstrip(" ,;:-")
+    return t
 
 
 def _hashtag_ok(t: str) -> bool:
