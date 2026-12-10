@@ -1,5 +1,5 @@
 """
-MindBlown - Pipeline Top 10 Viral Moments - Version 1.8
+MindBlown - Pipeline Top 10 Viral Moments - Version 1.10
 
 Top 10 de datos, records y comparaciones extremas.
 Todo con material libre de derechos de Pexels.
@@ -34,6 +34,29 @@ Novedades v1.8 (a partir de la auditoria del canal):
 - El registro se lee de GitHub una sola vez por ejecucion (antes ~10 llamadas).
 - Arreglo: el historial de clips de Pexels conserva los IDs MAS RECIENTES (antes, al ser un set,
   recortaba un subconjunto al azar).
+
+Novedades v1.9 (imagen y personaje):
+- Menos cortes: los clips de Pexels duran 3-5 s (antes 1.2-2.5 s) y, si hay imagen de IA, esa imagen
+  se mantiene TODO el dato con un zoom lento en lugar de 2.5 s + clips sueltos. Se vuelve a lo anterior
+  con IMAGEN_COMPLETA=0, CLIP_MIN_S=1.2 y CLIP_MAX_S=2.5.
+- Imagenes que encajan con cada dato: Gemini escribe ademas un campo "imagen" (descripcion visual de
+  12-20 palabras) por dato y ese texto es el que recibe el generador de imagenes.
+- Personaje fijo (mascota.png en la raiz del repo, o MASCOTA_PATH): sale en una esquina y 'rebota'
+  mientras se habla. Si el archivo no existe, no pasa nada.
+- Voz fija opcional: VOZ_FIJA=en-US-AndrewNeural usa siempre la misma voz (identidad de personaje).
+- Prueba A/B visual (AB_VISUAL=1 por defecto): los videos alternan por parejas entre el montaje v18
+  (cortes rapidos) y el v19 (imagen completa, menos cortes). Se guarda en registro_videos.jsonl como
+  'estilo_visual' y, con YOUTUBE_API_KEY, cada ejecucion imprime la mediana de vistas de cada estilo.
+  AB_VISUAL=0 fuerza siempre el estilo que marquen IMAGEN_COMPLETA / CLIP_MIN_S / CLIP_MAX_S.
+
+Novedades v1.10 (voz, imagen y gancho pensados para que la gente se quede):
+- Voces: solo voces calidas/conversacionales de Microsoft (Andrew y Brian; Ava y Emma). Se guarda la voz de
+  cada video ('voz_id') y el informe de los logs compara medianas por voz.
+- Imagenes: un solo sujeto claro y centrado, rostro/ojos hacia la camara si es un animal, luz suave y
+  ambiente positivo (nada de escenas caoticas, gore ni susto). Mismo criterio en el negative prompt.
+- Gancho 'Did you know': nuevo estilo de apertura (una pregunta CONCRETA con un dato sorprendente, no
+  generica), que sale en ~1 de cada 3 videos para poder medirlo contra los demas estilos.
+- El informe A/B de los logs ahora compara estilo visual, estilo de gancho y voz (con YOUTUBE_API_KEY).
 """
 import os
 import datetime
@@ -74,11 +97,15 @@ MODELOS_GEMINI = ["gemini-3.5-flash", "gemini-3.1-flash-lite"]
 # La voz arranca en t=0 (sin silencio); el texto-gancho solo se superpone.
 DURACION_HOOK = 0.0
 DURACION_TEXTO_HOOK = 2.4
-CLIP_MIN, CLIP_MAX = 1.2, 2.5
+CLIP_MIN = float(os.environ.get("CLIP_MIN_S", "3.0"))   # v1.9: antes 1.2
+CLIP_MAX = float(os.environ.get("CLIP_MAX_S", "5.0"))   # v1.9: antes 2.5
+IMAGEN_COMPLETA = os.environ.get("IMAGEN_COMPLETA", "1").strip() != "0"  # imagen IA durante todo el dato
+MASCOTA_PATH = os.environ.get("MASCOTA_PATH", "mascota.png")
 
 NEGATIVE_PROMPT = (
     "deformed hands, extra fingers, mutated, blurry, watermark, text, "
-    "logo, disfigured face, low quality, low resolution, duplicate"
+    "logo, disfigured face, low quality, low resolution, duplicate, "
+    "scary, creepy, gore, blood, cluttered background"
 )
 
 VOCES = [
@@ -94,14 +121,11 @@ VOCES = [
 
 # Una sola voz por video. Los videos alternan: episodio impar = voz de hombre,
 # episodio par = voz de mujer (ver main). Dentro de cada genero se elige al azar.
-VOCES_HOMBRE = [
-    "en-US-AndrewNeural", "en-US-GuyNeural", "en-GB-RyanNeural",
-    "en-AU-WilliamNeural", "en-US-ChristopherNeural", "en-GB-ThomasNeural",
-]
-VOCES_MUJER = [
-    "en-US-JennyNeural", "en-GB-SoniaNeural", "en-US-AriaNeural",
-    "en-US-AvaNeural", "en-AU-NatashaNeural",
-]
+# v1.10: solo voces calidas y conversacionales (Microsoft describe a Andrew como calida y cercana, a Ava como
+# brillante y agradable y a Emma como amable y clara para explicar). Las demas se quitaron de la rotacion.
+# Para volver al pool anterior basta con volver a anadir los nombres (o fijar una con VOZ_FIJA).
+VOCES_HOMBRE = ["en-US-AndrewNeural", "en-US-BrianNeural"]
+VOCES_MUJER = ["en-US-AvaNeural", "en-US-EmmaNeural"]
 
 MUSICA = [
     "https://cdn.pixabay.com/download/audio/2022/03/15/audio_c8c8a73467.mp3",
@@ -643,6 +667,18 @@ def ajustar_pesos_por_rendimiento(min_videos: int = 3, horas_min: int = 48):
                      key=lambda d: vistas[d["video_id"]], reverse=True)
     MEJORES_HOOKS[:] = [str(d["hook"]).strip() for d in ranking[:3]
                         if vistas[d["video_id"]] > 0]
+    try:  # v1.9/1.10: informe A/B de los logs (mediana de vistas por estilo visual, gancho y voz)
+        import statistics
+        for campo, etiqueta in (("estilo_visual", "visual"), ("estilo_hook", "gancho"), ("voz_id", "voz")):
+            grupos = {}
+            for d in maduros:
+                if d["video_id"] in vistas and d.get(campo):
+                    grupos.setdefault(d[campo], []).append(vistas[d["video_id"]])
+            if grupos:
+                print(f"A/B {etiqueta} (vistas): " + " | ".join(
+                    f"{k}: n={len(v)} mediana={statistics.median(v):.0f}" for k, v in sorted(grupos.items())), flush=True)
+    except Exception as e:
+        print(f"Aviso informe A/B: {e}", flush=True)
     por_cat = {}
     for d in maduros:
         if d["video_id"] in vistas:
@@ -962,6 +998,7 @@ HOOK_ESTILOS = [
     "TINY MYSTERY: open with an unanswered question that only entry #1 answers.",
     "DIRECT CLAIM: name the subject plainly and make a bold claim about it (\"Octopuses have three hearts. That's the boring part.\").",
     "CHALLENGE: dare the viewer (\"Name an animal that can do this. You can't.\").",
+    "DID YOU KNOW: open with the exact words 'Did you know' followed by ONE specific, surprising fact about THIS video's subject (max 9 words in total), then go straight into the countdown. Never a vague question: the fact must be concrete (an animal, a number, a place).",
 ]
 CTA_FINALES = [
     "COMMENT YOUR NUMBER! SUBSCRIBE: TOMORROW'S #1 IS WILDER",
@@ -986,8 +1023,14 @@ def _elegir_sin_repetir(opciones: list, campo: str, n: int = 3) -> str:
     return random.choice(libres)
 
 
-def elegir_estilo_hook() -> str:
-    h = _elegir_sin_repetir(HOOK_ESTILOS, "estilo_hook")
+def elegir_estilo_hook(opciones=None) -> str:
+    opciones = opciones or HOOK_ESTILOS
+    dyk = [o for o in opciones if o.startswith("DID YOU KNOW")]
+    h = _elegir_sin_repetir([o for o in opciones if o not in dyk] or opciones, "estilo_hook")
+    # v1.10: 'Did you know' sale en ~1 de cada 3 videos (si no salio en los ultimos 3) para poder medirlo.
+    recientes = {str(d.get("estilo_hook", "")) for d in _leer_registro()[-3:]}
+    if dyk and "DID YOU KNOW" not in recientes and random.random() < 0.34:
+        h = dyk[0]
     META["estilo_hook"] = h.split(":")[0]
     return h
 
@@ -1096,6 +1139,11 @@ For EACH entry give "escena": a stock-footage search phrase (2-4 words, ENGLISH)
 shows the main subject of THAT entry's fact (e.g. entry about octopus hearts -> "octopus underwater";
 about a sprinter -> "sprinter track slow motion"). The viewer must SEE what the voice is saying.
 Use concrete nouns that exist in stock libraries; never abstract words, brands or named people.
+Also give "imagen" for EACH entry: ONE vivid, concrete, photorealistic description (12-20 words, ENGLISH)
+of the exact scene that illustrates THAT entry's fact, written for an AI image generator (subject,
+setting, camera angle, lighting). ONE clear subject, centered, on an uncluttered background; if it is an
+animal or a person, show the face and eyes looking toward the camera. Calm, warm, awe-inspiring mood: never
+scary, gory or chaotic. No text, no logos, no named people.
 
 Also provide a short "miniatura" line: 3-5 words in ALL CAPS summarizing the single
 most shocking fact from the whole list (used as bold text on the video thumbnail,
@@ -1106,7 +1154,7 @@ STRICT: {formato_palabras} words ENGLISH ONLY in total across all "texto" fields
 Return ONLY valid JSON, no markdown, no backticks:
 {{
 "hook": "...(under 8 words, stops scroll instantly)...",
-"entradas": [{{"n": {formato_inicio}, "texto": "...(1-2 punchy sentences, includes the number)...", "escena": "...(2-4 word stock footage phrase showing THIS fact)..."}}, "...continue one object per number down to n=1..."],
+"entradas": [{{"n": {formato_inicio}, "texto": "...(1-2 punchy sentences, includes the number)...", "escena": "...(2-4 word stock footage phrase showing THIS fact)...", "imagen": "...(12-20 words: vivid photorealistic scene illustrating THIS fact, for an AI image generator)..."}}, "...continue one object per number down to n=1..."],
 "cierre": "...(closing line, max 14 words: comment a number + tease tomorrow + flows back into the hook)...",
 "titulo": "...(under 40 chars, starts with {formato_nombre}, ends with {emoji})...",
 "miniatura": "...(3-5 words ALL CAPS, the single most shocking fact)...",
@@ -1125,6 +1173,7 @@ def normalizar_contenido(c: dict) -> dict:
         partes = [str(e["texto"]).strip() for e in entradas]
         c["guion"] = " ".join(partes + ([cierre] if cierre else []))
         c["escenas"] = [str(e.get("escena") or "nature cinematic") for e in entradas]
+        c["imagenes_desc"] = [str(e.get("imagen") or e.get("escena") or "nature cinematic") for e in entradas]
         pesos = [len(t.split()) for t in partes]
         if cierre:
             pesos[-1] += len(cierre.split())
@@ -1141,7 +1190,7 @@ Below is a JSON list of entries (each has a fact in "texto" and a stock-footage 
 For EACH entry decide if every number, name, place and claim is accurate and uncontroversial.
 If an entry has ANY doubtful, exaggerated or unverifiable detail, REPLACE it with a different
 fact on the same topic that you are highly confident is true (keep the same "n", keep the same
-tone, 1-2 punchy sentences, and update "escena" to match the new fact). Keep correct entries
+tone, 1-2 punchy sentences, and update "escena" and "imagen" to match the new fact). Keep correct entries
 exactly as they are. For any world-record claim keep it ONLY if you are sure it is a well-known, long-standing,
 officially recognized record with that exact figure; otherwise replace it. Never add words like "reportedly" to hide doubt; replace the fact instead.
 Return ONLY valid JSON, no markdown: {{"entradas": [...same structure...], "cambiadas": <number of entries you replaced>}}
@@ -1371,6 +1420,7 @@ HOOK_ESTILOS_FUT = [
     "TINY MYSTERY: open with an unanswered question that only entry #1 answers.",
     "DIRECT CLAIM: name the subject plainly and make a bold claim about it.",
     "CHALLENGE: dare the viewer (\"Name the team that did this. You can't.\").",
+    "DID YOU KNOW: open with the exact words 'Did you know' followed by ONE specific, surprising football fact about THIS video's subject (max 9 words in total), then go straight into the countdown. Never a vague question: the fact must be concrete (a record, a number, a stadium).",
 ]
 
 PROMPT_FUTBOL = """You are a viral YouTube Shorts narrator for a football (soccer) facts channel.
@@ -1470,6 +1520,10 @@ For EACH entry give "escena": a stock-footage search phrase (2-4 words, ENGLISH)
 shows the main subject of THAT entry's fact (e.g. entry about octopus hearts -> "octopus underwater";
 about a sprinter -> "sprinter track slow motion"). The viewer must SEE what the voice is saying.
 Stock libraries have NO footage of real matches or named players: use GENERIC football visuals that fit the topic (soccer stadium crowd night, soccer ball grass close up, football fans cheering, goalkeeper diving save, soccer training drill, referee whistle soccer, trophy close up gold, stadium aerial night lights). Never put player, club or brand names in 'escena'.
+Also give "imagen" for EACH entry: ONE vivid, concrete, photorealistic description (12-20 words, ENGLISH)
+of a GENERIC football scene that fits THAT entry (stadium, ball, fans, pitch, trophy, lighting, camera angle)
+for an AI image generator. ONE clear subject, centered, uncluttered background, warm and uplifting mood.
+No text, no logos, no player, club or brand names, no real match footage.
 
 Also provide a short "miniatura" line: 3-5 words in ALL CAPS summarizing the single
 most shocking fact from the whole list (used as bold text on the video thumbnail,
@@ -1480,7 +1534,7 @@ STRICT: {formato_palabras} words ENGLISH ONLY in total across all "texto" fields
 Return ONLY valid JSON, no markdown, no backticks:
 {{
 "hook": "...(under 8 words, stops scroll instantly)...",
-"entradas": [{{"n": {formato_inicio}, "texto": "...(1-2 punchy sentences, includes the number)...", "escena": "...(2-4 word stock footage phrase showing THIS fact)..."}}, "...continue one object per number down to n=1..."],
+"entradas": [{{"n": {formato_inicio}, "texto": "...(1-2 punchy sentences, includes the number)...", "escena": "...(2-4 word stock footage phrase showing THIS fact)...", "imagen": "...(12-20 words: vivid photorealistic scene illustrating THIS fact, for an AI image generator)..."}}, "...continue one object per number down to n=1..."],
 "cierre": "...(closing line, max 14 words: comment a number + tease tomorrow + flows back into the hook)...",
 "titulo": "...(under 40 chars, starts with {formato_nombre}, ends with {emoji})...",
 "miniatura": "...(3-5 words ALL CAPS, the single most shocking fact)...",
@@ -1552,7 +1606,7 @@ def generar_contenido() -> tuple:
     prompt = (PROMPT_FUTBOL if es_fut else PROMPT_SISTEMA).format(
         tema=tema, emoji=emoji,
         angulo=random.choice(ANGULOS_FUT) if es_fut else elegir_angulo(),
-        estilo_hook=random.choice(HOOK_ESTILOS_FUT) if es_fut else elegir_estilo_hook(),
+        estilo_hook=elegir_estilo_hook(HOOK_ESTILOS_FUT) if es_fut else elegir_estilo_hook(),
         inspiracion=(
             ("VERIFIED FACTS PROVIDED BY THE EDITOR (use ONLY these facts, do not invent any other"
              " number or claim; rephrase them in your own words):\n" + datos_manual + "\n")
@@ -1679,14 +1733,23 @@ def generar_imagen_ia(prompt: str, indice: int, carpeta: str = "imagenes_mindblo
         return None
 
 
-def generar_imagenes(escenas: list, categoria: dict) -> list:
+def generar_imagenes(escenas: list, categoria: dict, descripciones=None) -> list:
     """Hasta 5 imagenes IA. Si la primera falla (token sin permisos, modelo no
-    disponible...) se corta: reintentar las demas solo gasta minutos de Actions."""
+    disponible...) se corta: reintentar las demas solo gasta minutos de Actions.
+    v1.9: si hay `descripciones` (campo "imagen" de Gemini, una por dato) se usan como prompt;
+    asi la imagen ilustra el dato que se esta narrando y no solo una frase de busqueda."""
     rutas = []
     for i, escena in enumerate(escenas[:5]):
-        ruta = generar_imagen_ia(
-            f"{escena}, cinematic dramatic, highly detailed, trending quality", i
-        )
+        desc = ""
+        if descripciones and i < len(descripciones):
+            desc = str(descripciones[i]).strip()
+        if desc:
+            prompt_img = (f"{desc}, photorealistic documentary photography, soft natural light, warm balanced "
+                          "colors, clean uncluttered background, one clear centered subject, sharp focus, "
+                          "friendly awe-inspiring mood, vertical 9:16 composition, no text, no watermark")
+        else:
+            prompt_img = f"{escena}, cinematic dramatic, highly detailed, trending quality"
+        ruta = generar_imagen_ia(prompt_img, i)
         if ruta:
             rutas.append(ruta)
         elif not rutas:
@@ -1769,7 +1832,7 @@ async def _tts(texto: str, salida: str, voz: str, rate: str, pitch: str):
 
 def generar_audio(texto: str, salida: str = "audio_mindblown.mp3", genero: str = "hombre"):
     pool = VOCES_MUJER if genero == "mujer" else VOCES_HOMBRE
-    voz = random.choice(pool)
+    voz = os.environ.get("VOZ_FIJA", "").strip() or random.choice(pool)  # v1.9: VOZ_FIJA = misma voz siempre
     # Un poco mas rapido y con tono ligeramente mas alto = suena mas energico
     # y entretenido que la velocidad/tono neutro por defecto. Se varia un poco
     # en cada video para que no suene siempre identico.
@@ -1789,6 +1852,7 @@ def generar_audio(texto: str, salida: str = "audio_mindblown.mp3", genero: str =
                 voz = random.choice(pool)  # reintento con otra voz del MISMO genero
                 print(f"[audio intento {intento+1}] Reintentando con voz: {voz}", flush=True)
             asyncio.run(_tts(texto, salida, voz, rate, pitch))
+            META["voz_id"] = voz  # v1.10: para comparar rendimiento por voz
             return salida
         except Exception as e:
             ultimo_error = e
@@ -1901,6 +1965,58 @@ def descargar_clips(escenas, categoria, carpeta="clips_mindblown"):
 
     actualizar_historial_clips(ids_usados, ids_evitar)
     return clips_por_escena, pool_generico
+
+
+def _preparar_imagen(ruta, dur):
+    """v1.9: imagen de IA mantenida durante `dur` segundos con un zoom lento (in o out).
+    Si algo falla con el zoom, devuelve la imagen fija."""
+    c = ImageClip(ruta).set_duration(dur)
+    try:
+        zoom_final = random.uniform(1.05, 1.10)
+        hacia_adentro = random.random() < 0.7
+
+        def _esc(t):
+            progreso = t / dur if dur > 0 else 0
+            if hacia_adentro:
+                return 1.0 + (zoom_final - 1.0) * progreso
+            return zoom_final - (zoom_final - 1.0) * progreso
+        c = c.resize(_esc)
+        c = c.crop(x_center=RESOLUCION[0] / 2, y_center=RESOLUCION[1] / 2,
+                   width=RESOLUCION[0], height=RESOLUCION[1])
+    except Exception as e:
+        print(f"Aviso zoom imagen: {e}", flush=True)
+        c = ImageClip(ruta).set_duration(dur)
+    return c
+
+
+def _clip_mascota(duracion_video, segmentos):
+    """v1.9: personaje fijo del canal. Opcional: si no existe MASCOTA_PATH devuelve None.
+    Sale arriba a la izquierda y 'rebota' mientras se habla (sin redimensionar: solo se mueve)."""
+    if not os.path.exists(MASCOTA_PATH):
+        return None
+    try:
+        import math
+        import numpy as np
+        im = Image.open(MASCOTA_PATH).convert("RGBA")
+        if im.getextrema()[3][0] == 255:  # sin transparencia: se quita el fondo blanco
+            a = np.array(im)
+            blanco = (a[..., 0] > 235) & (a[..., 1] > 235) & (a[..., 2] > 235)
+            a[..., 3] = np.where(blanco, 0, 255)
+            im = Image.fromarray(a)
+        ancho = 250  # medido: con 300 px y y=22% se solapaba con el CTA final de 3-4 lineas
+        im = im.resize((ancho, max(1, int(im.height * ancho / im.width))), Image.LANCZOS)
+        intervalos = [(ini, fin) for _t, ini, fin in grupos_de_subtitulos(segmentos, 3)]
+        x0, y0 = 40, int(RESOLUCION[1] * 0.24)  # entre los CTA (arriba) y el gancho (40%)
+
+        def _pos(t):
+            for ini, fin in intervalos:
+                if ini <= t <= fin:
+                    return (x0, y0 - int(16 * abs(math.sin((t - ini) * 9))))
+            return (x0, y0)
+        return ImageClip(np.array(im)).set_duration(duracion_video).set_position(_pos)
+    except Exception as e:
+        print(f"Aviso mascota: {e}", flush=True)
+        return None
 
 
 def _preparar_clip(ruta, dur_max):
@@ -2025,9 +2141,13 @@ def armar_video(clips_por_escena, pool_generico, imagenes_ia, audio_path,
 
         if i < len(imagenes_ia) and imagenes_ia:
             try:
-                dur = min(2.5, limite_tramo - tiempo_acumulado)
+                # v1.9: la imagen de IA dura todo el dato (con zoom lento) -> menos cortes y la
+                # imagen coincide con lo que se narra. IMAGEN_COMPLETA=0 vuelve al comportamiento v1.8.
+                dur = (limite_tramo - tiempo_acumulado) if IMAGEN_COMPLETA \
+                    else min(2.5, limite_tramo - tiempo_acumulado)
                 if dur > 0.1:
-                    clips_finales.append(ImageClip(imagenes_ia[i]).set_duration(dur))
+                    clips_finales.append(_preparar_imagen(imagenes_ia[i], dur) if IMAGEN_COMPLETA
+                                         else ImageClip(imagenes_ia[i]).set_duration(dur))
                     tiempo_acumulado += dur
             except Exception:
                 pass
@@ -2163,6 +2283,10 @@ def armar_video(clips_por_escena, pool_generico, imagenes_ia, audio_path,
             ("center", 0.10), relative=True
         )
         subtitulos.append(mid_clip)
+
+    mascota = _clip_mascota(duracion_video, segmentos)  # v1.9 (opcional)
+    if mascota is not None:
+        subtitulos.append(mascota)
 
     final = CompositeVideoClip(
         [video_base, overlay, *subtitulos]
@@ -2520,16 +2644,33 @@ def puede_publicar_ahora() -> bool:
     return True
 
 
+def elegir_estilo_visual(episodio: int) -> str:
+    """v1.9: prueba A/B del montaje. Alterna por PAREJAS de episodios ((episodio // 2) % 2), no por
+    episodio par/impar, porque la voz ya alterna hombre/mujer por paridad y asi cada estilo
+    tiene la misma mezcla de voces. Devuelve 'v18' (cortes rapidos) o 'v19' (imagen completa)."""
+    global CLIP_MIN, CLIP_MAX, IMAGEN_COMPLETA
+    if os.environ.get("AB_VISUAL", "1").strip() != "0":
+        if (episodio // 2) % 2 == 0:
+            IMAGEN_COMPLETA, CLIP_MIN, CLIP_MAX = True, 3.0, 5.0
+        else:
+            IMAGEN_COMPLETA, CLIP_MIN, CLIP_MAX = False, 1.2, 2.5
+    estilo = "v19" if IMAGEN_COMPLETA else "v18"
+    META["estilo_visual"] = estilo
+    print(f"Estilo visual: {estilo} (clips {CLIP_MIN:g}-{CLIP_MAX:g}s, imagen completa={IMAGEN_COMPLETA})", flush=True)
+    return estilo
+
+
 def main():
     print("MindBlown - Pipeline Top 10 Viral Moments")
     if not puede_publicar_ahora():
         return
     episodio = leer_contador()
     print(f"Episodio numero: {episodio}")
+    elegir_estilo_visual(episodio)
 
     contenido, categoria = generar_contenido()
     escenas = contenido.get("escenas", [])
-    imagenes_ia = generar_imagenes(escenas, categoria)
+    imagenes_ia = generar_imagenes(escenas, categoria, contenido.get("imagenes_desc"))
     clips_por_escena, pool_generico = descargar_clips(escenas, categoria)
     n_clips = sum(len(c) for c in clips_por_escena) + len(pool_generico)
     print(f"RESUMEN VISUALES: imagenes IA={len(imagenes_ia)} | clips Pexels={n_clips}", flush=True)
