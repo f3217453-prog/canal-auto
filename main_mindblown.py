@@ -1,5 +1,5 @@
 """
-MindBlown - Pipeline Top 10 Viral Moments - Version 1.10
+MindBlown - Pipeline Top 10 Viral Moments - Version 1.11
 
 Top 10 de datos, records y comparaciones extremas.
 Todo con material libre de derechos de Pexels.
@@ -57,6 +57,14 @@ Novedades v1.10 (voz, imagen y gancho pensados para que la gente se quede):
 - Gancho 'Did you know': nuevo estilo de apertura (una pregunta CONCRETA con un dato sorprendente, no
   generica), que sale en ~1 de cada 3 videos para poder medirlo contra los demas estilos.
 - El informe A/B de los logs ahora compara estilo visual, estilo de gancho y voz (con YOUTUBE_API_KEY).
+
+Novedades v1.11 (suscriptores y enfoque del canal):
+- 'Follow' pasa a 'Subscribe' en los textos de pantalla, en el cierre hablado y en la descripcion:
+  en YouTube el boton se llama Suscribirse y 'follow' es vocabulario de TikTok.
+- Enfoque: tres pilares (animales/naturaleza, records y futbol). Pesan menos las categorias sueltas
+  (curiosidades cotidianas, datos graciosos, comparaciones, datos varios): un canal con una promesa clara
+  convierte mejor a suscriptores que una cuadricula de temas distintos.
+- Fuera las busquedas de stock con ninos ('kids playing soccer', 'kids laughing'): salian menores en pantalla.
 """
 import os
 import datetime
@@ -371,7 +379,7 @@ CATEGORIAS["funny_fun_facts"] = {
     ],
     "consultas_broll": [
         "funny animal close up", "surprised face reaction", "confetti celebration slow motion",
-        "cat funny", "dog funny face", "kids laughing", "colorful food close up",
+        "cat funny", "dog funny face", "puppy playing", "colorful food close up",
         "crowd laughing", "dancing funny", "party fun", "monkey funny", "penguin walking",
     ],
     "color_sub": "#FF5CA8",
@@ -402,9 +410,12 @@ CATEGORIAS["viral_world_records"] = {
     "color_sub": "#FFB300",
     "emoji_titulo": "🏅",
 }
-for _k, _w in {"mind_blowing_facts": 2, "animal_superpowers": 5, "human_achievements": 1.5,
-               "sports_records": 2, "guinness_records": 3, "everyday_curiosities": 3,
-               "natural_phenomena": 3, "extreme_comparisons": 2}.items():
+# v1.11: tres pilares -> animales/naturaleza (animal_superpowers, natural_phenomena), records (guinness,
+# viral_world_records, human_achievements) y futbol (cadencia aparte). Lo demas pesa poco.
+for _k, _w in {"mind_blowing_facts": 1, "animal_superpowers": 5, "human_achievements": 1.5,
+               "sports_records": 1, "guinness_records": 3, "everyday_curiosities": 0.5,
+               "natural_phenomena": 3, "extreme_comparisons": 1, "funny_fun_facts": 1,
+               "viral_world_records": 3}.items():
     CATEGORIAS[_k]["peso"] = _w
 
 CONSULTAS_RESPALDO = [
@@ -1002,15 +1013,15 @@ HOOK_ESTILOS = [
 ]
 CTA_FINALES = [
     "COMMENT YOUR NUMBER! SUBSCRIBE: TOMORROW'S #1 IS WILDER",
-    "WHICH ONE SHOCKED YOU? FOLLOW FOR TOMORROW'S",
-    "DROP A NUMBER BELOW. FOLLOW FOR MORE",
-    "WHICH ONE WINS? COMMENT + FOLLOW",
-    "TOMORROW'S IS WILDER. FOLLOW SO YOU DON'T MISS IT",
+    "WHICH ONE SHOCKED YOU? SUBSCRIBE FOR TOMORROW'S",
+    "DROP A NUMBER BELOW. SUBSCRIBE FOR MORE",
+    "WHICH ONE WINS? COMMENT + SUBSCRIBE",
+    "TOMORROW'S IS WILDER. SUBSCRIBE SO YOU DON'T MISS IT",
 ]
 CTA_MITAD = [
-    "FOLLOW: NEW WILD #1 EVERY DAY",
+    "SUBSCRIBE: NEW WILD #1 EVERY DAY",
     "STAY FOR #1 - IT'S THE WILDEST",
-    "FOLLOW FOR DAILY MIND-BLOWERS",
+    "SUBSCRIBE FOR DAILY MIND-BLOWERS",
     "WAIT FOR NUMBER 1...",
 ]
 
@@ -1089,7 +1100,7 @@ COUNTDOWN RULES:
 - Keep it PG — no violence, no gore, family-friendly amazement
 - END the script with ONE short closing line (max 14 words) that does 3 things:
   (1) asks viewers to COMMENT, varying the ask each time: a number ("Comment the number that shocked you most."), a this-or-that between two entries, or "which one would you try?",
-  (2) gives a reason to subscribe by teasing tomorrow's topic ("Follow — tomorrow: the animal that never dies."),
+  (2) gives a reason to subscribe by teasing tomorrow's topic ("Subscribe — tomorrow: the animal that never dies."),
   (3) its LAST 2-4 words must flow naturally back into the hook, so when the
   video replays it feels like one endless loop (e.g. the line ends on an open
   phrase like "...and honestly, this sounds" / "...because this should not be").
@@ -1345,7 +1356,7 @@ FUT_CATEGORIAS = {
             "funny soccer", "soccer ball close up", "football fans cheering",
             "referee whistle soccer", "goalkeeper diving save", "soccer players laughing",
             "soccer stadium crowd night", "confetti celebration slow motion", "soccer goal net close up",
-            "kids playing soccer", "dog funny", "football pitch rain",
+            "soccer ball bouncing field", "dog funny", "football pitch rain",
         ],
         "color_sub": "#FF5CA8",
         "emoji_titulo": "😂",
@@ -1466,7 +1477,7 @@ COUNTDOWN RULES:
 - Keep it PG — no violence, no gore, family-friendly amazement
 - END the script with ONE short closing line (max 14 words) that does 3 things:
   (1) asks viewers to COMMENT, varying the ask each time: a number ("Comment the number that shocked you most."), a this-or-that between two entries, or "which one would you try?",
-  (2) gives a reason to subscribe by teasing tomorrow's topic ("Follow — tomorrow: the record nobody can break."),
+  (2) gives a reason to subscribe by teasing tomorrow's topic ("Subscribe — tomorrow: the record nobody can break."),
   (3) its LAST 2-4 words must flow naturally back into the hook, so when the
   video replays it feels like one endless loop (e.g. the line ends on an open
   phrase like "...and honestly, this sounds" / "...because this should not be").
@@ -2564,7 +2575,7 @@ def construir_descripcion(contenido: dict, categoria: dict, episodio: int):
         f"{hook} {limpiar_titulo(contenido.get('titulo', ''))}".strip() + "\n\n"
         f"{contenido.get('guion', '')}\n\n"
         "💬 Which number shocked you the most? Fight me in the comments.\n"
-        + ("🔔 Follow MindBlown for a new football record, stat or wild story too.\n\n" if categoria.get("futbol") else "🔔 Follow MindBlown: a new world record, wild animal or impossible fact every day.\n\n")
+        + ("🔔 Subscribe to MindBlown for a new football record, stat or wild story too.\n\n" if categoria.get("futbol") else "🔔 Subscribe to MindBlown: a new world record, wild animal or impossible fact every day.\n\n")
         + (f"{nota}\n\n" if nota else "")
         + " ".join(hashtags)
     )
