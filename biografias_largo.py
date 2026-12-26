@@ -171,9 +171,21 @@ def _gemini_busqueda(prompt: str, max_tokens: int = 8192) -> dict:
             "generationConfig": {"temperature": 0.1, "maxOutputTokens": max_tokens}}
     for modelo in mb.MODELOS_GEMINI:
         try:
-            r = requests.post(mb.GEMINI_URL.format(modelo=modelo, clave=mb.GEMINI_API_KEY), json=body, timeout=180)
+            r = None
+            for intento in range(3):
+                r = requests.post(mb.GEMINI_URL.format(modelo=modelo, clave=mb.GEMINI_API_KEY), json=body, timeout=180)
+                if r.status_code != 429 or intento == 2:
+                    break
+                print(f"Aviso busqueda ({modelo}): 429, espero {30 * (intento + 1)} s y reintento", flush=True)
+                time.sleep(30 * (intento + 1))
             if r.status_code != 200:
-                print(f"Aviso busqueda ({modelo}): HTTP {r.status_code}", flush=True)
+                motivo = ""
+                try:
+                    motivo = str(r.json().get("error", {}).get("message", ""))[:400]
+                except Exception:
+                    motivo = r.text[:400]
+                motivo = motivo.replace(mb.GEMINI_API_KEY, "***")
+                print(f"Aviso busqueda ({modelo}): HTTP {r.status_code} -> {motivo}", flush=True)
                 continue
             cand = (r.json().get("candidates") or [{}])[0]
             texto = "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", [])).strip()
