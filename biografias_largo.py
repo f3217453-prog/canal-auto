@@ -582,8 +582,13 @@ def resumen_fallidos(fallidos: list):
 
 
 # ---------------------------------------------------------------- 3) voz
+PAUSA_TTS = float(os.environ.get("PAUSA_TTS", "0.6"))          # espera entre frases: evita que Microsoft limite las conexiones
+ESPERAS_TTS = [4, 8, 15, 25, 40, 60]                            # reintentos con espera creciente
+
+
 async def _tts_frase(texto, ruta, voz):
-    await edge_tts.Communicate(texto, voz, rate="-3%").save(ruta)
+    # Mismo camino que ya funciona en los Shorts (mb._tts: flujo con WordBoundary), con la velocidad algo mas calmada.
+    await mb._tts(texto, ruta, voz, "-3%", "+0Hz")
 
 
 def generar_voz(guion: dict, carpeta="audio_largo"):
@@ -596,15 +601,21 @@ def generar_voz(guion: dict, carpeta="audio_largo"):
     for b in guion["bloques"]:
         for i, f in enumerate(b["frases"]):
             ruta = f"{carpeta}/f{n:04d}.mp3"
-            for intento in range(3):
+            ultimo = ""
+            for intento in range(len(ESPERAS_TTS) + 1):
                 try:
                     asyncio.run(_tts_frase(f["t"], ruta, VOZ_LARGO))
+                    if os.path.getsize(ruta) < 800:
+                        raise RuntimeError("audio vacio")
                     break
                 except Exception as e:
-                    print(f"Aviso voz frase {n}: {mb._limpio(e)}", flush=True)
-                    time.sleep(3)
+                    ultimo = f"{type(e).__name__}: {mb._limpio(e)}"[:300]
+                    print(f"Aviso voz frase {n} (intento {intento + 1}): {ultimo}", flush=True)
+                    if intento < len(ESPERAS_TTS):
+                        time.sleep(ESPERAS_TTS[intento])
             else:
-                raise RuntimeError("No se pudo generar la voz")
+                raise RuntimeError(f"No se pudo generar la voz en la frase {n} ({VOZ_LARGO}): {ultimo}")
+            time.sleep(PAUSA_TTS)
             a = AudioFileClip(ruta)
             pausa = 0.7 if i == len(b["frases"]) - 1 else 0.22
             f["dur"] = a.duration + pausa
@@ -904,9 +915,16 @@ def escribir_resumen(nombre, titulo, guion, hechos, video_id=None):
 def elegir_personajes(n: int = 4) -> list:
     manual = os.environ.get("PERSONAJE_MANUAL", "").strip()
     if manual:
-        for p in PERSONAJES:
-            if _norm(p[0]).strip() == _norm(manual).strip():
+        m = _norm(manual).strip()
+        for p in PERSONAJES:                                   # 1) nombre exacto
+            if _norm(p[0]).strip() == m:
                 return [p]
+        palabras = set(m.split())
+        if palabras:                                           # 2) nombre parcial ("Einstein"): una sola coincidencia
+            coinciden = [p for p in PERSONAJES if palabras <= set(_norm(p[0]).strip().split())]
+            if len(coinciden) == 1:
+                print(f"Nombre '{manual}' interpretado como '{coinciden[0][0]}'.", flush=True)
+                return [coinciden[0]]
         return [(manual, True, "manual")]   # a mano y desconocido: se trata como vivo (reglas estrictas)
     usados = {str(d.get("personaje", "")) for d in mb._leer_registro() if str(d.get("tipo", "")) == "largo"
               or not SOLO_DOSSIER}
