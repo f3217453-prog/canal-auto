@@ -1,0 +1,91 @@
+# Publica un Short de MindBlown (v1.12). Guardar como .github/workflows/publicar.yml
+name: Publicar Short
+
+on:
+  schedule:
+    # Franjas de publicacion: 11, 15 y 19 h de Nueva York. GitHub programa en UTC y la hora de Nueva York
+    # cambia con el horario de verano, asi que se listan las dos versiones. En cada ejecucion el codigo decide
+    # si toca publicar (franjas y separacion minima); las que sobran terminan en menos de un minuto.
+    #   invierno (EST): 16, 20 y 00 UTC   |   verano (EDT): 15, 19 y 23 UTC
+    - cron: "7 16,17,22,23 * * *"
+  workflow_dispatch:
+    inputs:
+      tema:
+        description: "Tema a mano (opcional). Si lo pones, se publica sin esperar la franja"
+        required: false
+        default: ""
+      datos:
+        description: "Datos exactos para ese tema (opcional)"
+        required: false
+        default: ""
+      forzar:
+        description: "Publicar ahora aunque no toque la franja"
+        type: boolean
+        default: false
+      revision_horas:
+        description: "Horas de revision: se sube en privado y YouTube lo publica solo (0 = publicar ya)"
+        required: false
+        default: ""
+
+# Nunca dos ejecuciones a la vez (evita videos duplicados y registros pisados).
+concurrency:
+  group: publicar-mindblown
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # el codigo guarda contador.txt, registro_videos.jsonl y historial_clips.json en el repo
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Generar y publicar
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}      # opcional (estadisticas y tendencias)
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}                # si ya usabas un token personal, ponlo aqui
+          TEMA_MANUAL: ${{ inputs.tema }}
+          TEMA_DATOS: ${{ inputs.datos }}
+          FORZAR_PUBLICACION: ${{ inputs.forzar && '1' || '' }}
+          # Revision previa: en Settings > Variables puedes crear REVISION_HORAS (p. ej. 6) para los videos programados.
+          REVISION_HORAS: ${{ inputs.revision_horas || vars.REVISION_HORAS || '0' }}
+          # Interruptores opcionales (crealos como Variables del repo si quieres cambiarlos):
+          FUTBOL_ACTIVO: ${{ vars.FUTBOL_ACTIVO || '0' }}
+          USAR_PERSONAJE: ${{ vars.USAR_PERSONAJE }}
+          ETIQUETA_FIJA: ${{ vars.ETIQUETA_FIJA }}
+          PESO_TOP3: ${{ vars.PESO_TOP3 || '4' }}
+          PESO_TOP5: ${{ vars.PESO_TOP5 || '5' }}
+          PESO_TOP5_LARGO: ${{ vars.PESO_TOP5_LARGO || '2.5' }}
+          PESO_RETO: ${{ vars.PESO_RETO || '3' }}
+          VERIFICAR_CON_BUSQUEDA: '0'
+        run: python mindblown.py
+
+      - name: Guardar el video si algo fallo (para revisarlo)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-de-depuracion
+          path: |
+            video_mindblown.mp4
+            miniatura_mindblown.jpg
+          if-no-files-found: ignore
+          retention-days: 3
