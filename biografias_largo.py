@@ -39,12 +39,15 @@ ANCHO, ALTO, FPS = 1920, 1080, int(os.environ.get("FPS_LARGO", "24"))
 MIN_FUENTES = int(os.environ.get("MIN_FUENTES", "2"))             # dominios distintos que deben confirmar un hecho
 MIN_HECHOS = int(os.environ.get("MIN_HECHOS", "22"))              # hechos confirmados para poder escribir el guion
 MIN_PALABRAS = int(os.environ.get("MIN_PALABRAS", "700"))         # ~5 min de voz
-MAX_DIBUJOS = int(os.environ.get("MAX_DIBUJOS", "12"))
+MAX_DIBUJOS = int(os.environ.get("MAX_DIBUJOS", "18"))
+SOLO_DOSSIER = os.environ.get("SOLO_DOSSIER", "1").strip() != "0"  # 1 = no usa Gemini para investigar: solo personajes con dossier
+MIN_HECHOS_DOSSIER = int(os.environ.get("MIN_HECHOS_DOSSIER", "18"))
+CARPETA_DOSSIER = os.environ.get("CARPETA_DOSSIER", "investigaciones")
 SEG_POR_IMAGEN = float(os.environ.get("SEG_POR_IMAGEN", "7.5"))
 VOZ_LARGO = os.environ.get("VOZ_LARGO", "en-US-AndrewNeural")
 SUBIR = os.environ.get("SUBIR", "1").strip() != "0"
 FUENTE = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-UA = {"User-Agent": "BiografiasBot/1.0 (educational documentary channel; contact via channel page)"}
+UA = {"User-Agent": "Mozilla/5.0 (compatible; BiografiasBot/1.0; +https://github.com/f3217453-prog/canal-auto)"}
 
 # ---------------------------------------------------------------- fuentes fiables
 FIABLES = (
@@ -434,6 +437,150 @@ def redactar_guion(nombre: str, vivo: bool, hechos: list):
     return mejor
 
 
+# ---------------------------------------------------------------- 2b) MODO DOSSIER (sin Gemini)
+# Un dossier es un archivo JSON preparado fuera del codigo (investigado y escrito en el chat con Claude):
+#   {"personaje", "vivo", "area", "fuentes": [urls], "hechos": [{"id", "texto"}], "guion": {...mismo formato que Gemini...}}
+# El codigo NO se fia del dossier: descarga las paginas de "fuentes", comprueba cada hecho (>= MIN_FUENTES dominios
+# fiables distintos con todas sus cifras y nombres) y valida cada frase del guion contra los hechos confirmados.
+def _slug(nombre: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", _sin_acentos(nombre).lower()).strip("-")
+
+
+def ruta_dossier(nombre: str):
+    for carpeta in (CARPETA_DOSSIER, "."):
+        ruta = os.path.join(carpeta, f"dossier_{_slug(nombre)}.json")
+        if os.path.isfile(ruta):
+            return ruta
+    return None
+
+
+def cargar_dossier(nombre: str):
+    ruta = ruta_dossier(nombre)
+    if not ruta:
+        return None
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            d = json.load(f)
+        print(f"Dossier encontrado: {ruta}", flush=True)
+        return d
+    except Exception as e:
+        print(f"Dossier ilegible ({ruta}): {mb._limpio(e)}", flush=True)
+        return None
+
+
+def dossiers_disponibles() -> list:
+    """Nombres de personajes de la lista que tienen dossier."""
+    return [p for p in PERSONAJES if ruta_dossier(p[0])]
+
+
+def descargar_urls(urls: list, minimo: int = 400) -> dict:
+    """{dominio_base: {url, texto, norm}} para las URLs dadas, con diagnostico por URL. Una pagina por dominio (la mas larga)."""
+    paginas = {}
+    for u in urls:
+        try:
+            r = requests.get(u, headers=UA, timeout=25, allow_redirects=True)
+            url = r.url
+            if r.status_code != 200:
+                print(f"   x {dominio(u)}: HTTP {r.status_code}", flush=True)
+                continue
+            if not dominio_fiable(url):
+                print(f"   x {dominio(url)}: dominio no fiable", flush=True)
+                continue
+            if "html" not in r.headers.get("Content-Type", "html").lower():
+                print(f"   x {dominio(url)}: no es HTML", flush=True)
+                continue
+            texto = _texto_de_html(r.text)[:150_000]
+            if len(texto) < minimo:
+                print(f"   x {dominio(url)}: pagina vacia o muy corta ({len(texto)})", flush=True)
+                continue
+            base = dominio_base(dominio(url))
+            print(f"   ok {dominio(url)} ({len(texto)} caracteres)", flush=True)
+            if base not in paginas or len(texto) > len(paginas[base]["texto"]):
+                paginas[base] = {"url": url, "texto": texto, "norm": _norm(texto)}
+        except Exception as e:
+            print(f"   x {dominio(u)}: {mb._limpio(e)}", flush=True)
+    print(f"Paginas fiables descargadas: {len(paginas)} ({', '.join(sorted(paginas))})", flush=True)
+    return paginas
+
+
+def verificar_dossier(d: dict, nombre: str, vivo: bool):
+    """Devuelve (hechos_confirmados, paginas, fallidos). Los ids se conservan: el guion los cita."""
+    urls = [u for u in dict.fromkeys(d.get("fuentes", [])) if isinstance(u, str) and u.startswith("http")]
+    paginas = descargar_urls(urls)
+    hechos, fallidos = [], []
+    for h in d.get("hechos", []):
+        try:
+            hid, texto = int(h["id"]), str(h["texto"]).strip()
+        except Exception:
+            continue
+        if hecho_riesgoso(texto, vivo):
+            fallidos.append((hid, texto, "tema de riesgo"))
+            continue
+        doms = confirma(texto, paginas, nombre)
+        if len(doms) >= MIN_FUENTES:
+            hechos.append({"id": hid, "texto": texto, "fuentes": doms})
+        else:
+            fallidos.append((hid, texto, f"solo {len(doms)} fuente(s): {', '.join(doms) or 'ninguna'}"))
+    print(f"Hechos del dossier: {len(hechos) + len(fallidos)} | confirmados por >= {MIN_FUENTES} fuentes: {len(hechos)} "
+          f"| no confirmados: {len(fallidos)}", flush=True)
+    for hid, texto, motivo in fallidos:
+        print(f"   NO CONFIRMADO #{hid} ({motivo}): {texto[:110]}", flush=True)
+    return hechos, paginas, fallidos
+
+
+def guion_de_dossier(d: dict, hechos: list, nombre: str, vivo: bool):
+    """Valida el guion del dossier frase por frase contra los hechos confirmados. Devuelve el guion o None."""
+    g = d.get("guion")
+    if not isinstance(g, dict) or not isinstance(g.get("bloques"), list):
+        print("El dossier no trae guion valido.", flush=True)
+        return None
+    por_id = {h["id"]: h for h in hechos}
+    nombres_ok = set()
+    for h in hechos:
+        nombres_ok |= nombres(h["texto"])
+    nombres_ok |= {_norm(w).strip() for w in re.findall(r"[\wÀ-ÿ'’\-]+", nombre)} | {_norm(nombre).strip()}
+    malas, total = [], 0
+    for b in g["bloques"]:
+        ok = []
+        for f in b.get("frases", []):
+            total += 1
+            motivo = validar_frase(f, por_id, nombres_ok, nombre, vivo)
+            if motivo:
+                malas.append((f.get("t", "")[:90], motivo))
+            else:
+                ok.append(f)
+        b["frases"] = ok
+    if [b.get("id") for b in g["bloques"]] != BLOQUES:
+        print("El guion del dossier no tiene los 6 bloques en orden.", flush=True)
+        return None
+    palabras = sum(len(f["t"].split()) for b in g["bloques"] for f in b["frases"])
+    print(f"Guion del dossier: {total} frases, {len(malas)} rechazadas, {palabras} palabras", flush=True)
+    for t, m in malas:
+        print(f"   rechazada: {t} -> {m}", flush=True)
+    if any(len(b["frases"]) < 3 for b in g["bloques"]):
+        print("Algun bloque quedo casi vacio (hechos sin confirmar): no se publica.", flush=True)
+        return None
+    if len(malas) > max(6, total * 0.30):
+        print("Demasiadas frases rechazadas: no se publica.", flush=True)
+        return None
+    if palabras < MIN_PALABRAS:
+        print(f"Guion demasiado corto ({palabras} palabras < {MIN_PALABRAS}): no se publica.", flush=True)
+        return None
+    g["palabras"] = palabras
+    return g
+
+
+def resumen_fallidos(fallidos: list):
+    if not fallidos:
+        return
+    texto = ("\n#### Hechos del dossier NO confirmados (se descartaron y sus frases se quitaron del guion)\n\n"
+             + "\n".join(f"- #{i}: {t[:140]} ({m})" for i, t, m in fallidos) + "\n")
+    ruta = os.environ.get("GITHUB_STEP_SUMMARY")
+    if ruta:
+        with open(ruta, "a", encoding="utf-8") as f:
+            f.write(texto)
+
+
 # ---------------------------------------------------------------- 3) voz
 async def _tts_frase(texto, ruta, voz):
     await edge_tts.Communicate(texto, voz, rate="-3%").save(ruta)
@@ -761,28 +908,53 @@ def elegir_personajes(n: int = 4) -> list:
             if _norm(p[0]).strip() == _norm(manual).strip():
                 return [p]
         return [(manual, True, "manual")]   # a mano y desconocido: se trata como vivo (reglas estrictas)
-    usados = {str(d.get("personaje", "")) for d in mb._leer_registro()}
-    libres = [p for p in PERSONAJES if p[0] not in usados] or list(PERSONAJES)
+    usados = {str(d.get("personaje", "")) for d in mb._leer_registro() if str(d.get("tipo", "")) == "largo"
+              or not SOLO_DOSSIER}
+    base = dossiers_disponibles() if SOLO_DOSSIER else list(PERSONAJES)
+    libres = [p for p in base if p[0] not in usados]
+    if not libres and not SOLO_DOSSIER:
+        libres = list(PERSONAJES)
     random.shuffle(libres)
     return libres[:n]
 
 
 def main():
-    print("Biografias largas - datos confirmados por >= 2 fuentes fiables", flush=True)
+    print("Biografias largas - datos confirmados por >= 2 fuentes fiables"
+          + (" (modo dossier: sin Gemini)" if SOLO_DOSSIER else ""), flush=True)
+    candidatos = elegir_personajes()
+    if not candidatos:
+        print("No hay dossiers pendientes: sube un archivo dossier_<nombre>.json y vuelve a ejecutar.", flush=True)
+        return None
     episodio = mb.leer_contador()
-    for nombre, vivo, area in elegir_personajes():
+    for nombre, vivo, area in candidatos:
         print(f"\n=== Personaje: {nombre} ({'vivo' if vivo else 'fallecido'}) ===", flush=True)
-        hechos, paginas = investigar(nombre, vivo)
-        if len(hechos) < MIN_HECHOS:
-            print(f"Solo {len(hechos)} hechos confirmados (< {MIN_HECHOS}): no hay base solida, se prueba otro personaje.", flush=True)
-            mb.registrar_video({"episodio": episodio, "fecha": mb._utcnow().isoformat(timespec="seconds"),
-                                "personaje": nombre, "tipo": "largo_descartado", "hechos": len(hechos)})
+        dossier = cargar_dossier(nombre)
+        if dossier:
+            vivo, area = bool(dossier.get("vivo", vivo)), str(dossier.get("area", area))
+            hechos, paginas, fallidos = verificar_dossier(dossier, nombre, vivo)
+            resumen_fallidos(fallidos)
+            if len(hechos) < MIN_HECHOS_DOSSIER:
+                print(f"Solo {len(hechos)} hechos confirmados (< {MIN_HECHOS_DOSSIER}): no se publica. "
+                      "Revisa los NO CONFIRMADOS de arriba y las paginas descargadas.", flush=True)
+                continue
+            guion = guion_de_dossier(dossier, hechos, nombre, vivo)
+            if not guion:
+                continue
+        elif SOLO_DOSSIER:
+            print("Sin dossier para este personaje: se omite (SOLO_DOSSIER=1, no se usa Gemini).", flush=True)
             continue
-        guion = redactar_guion(nombre, vivo, hechos)
-        if not guion:
-            mb.registrar_video({"episodio": episodio, "fecha": mb._utcnow().isoformat(timespec="seconds"),
-                                "personaje": nombre, "tipo": "largo_descartado", "motivo": "guion"})
-            continue
+        else:
+            hechos, paginas = investigar(nombre, vivo)
+            if len(hechos) < MIN_HECHOS:
+                print(f"Solo {len(hechos)} hechos confirmados (< {MIN_HECHOS}): no hay base solida, se prueba otro personaje.", flush=True)
+                mb.registrar_video({"episodio": episodio, "fecha": mb._utcnow().isoformat(timespec="seconds"),
+                                    "personaje": nombre, "tipo": "largo_descartado", "hechos": len(hechos)})
+                continue
+            guion = redactar_guion(nombre, vivo, hechos)
+            if not guion:
+                mb.registrar_video({"episodio": episodio, "fecha": mb._utcnow().isoformat(timespec="seconds"),
+                                    "personaje": nombre, "tipo": "largo_descartado", "motivo": "guion"})
+                continue
         frases, audio = generar_voz(guion)
         grupos = planificar_visuales(frases)
         fotos = fotos_commons(nombre)
