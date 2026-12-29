@@ -28,6 +28,27 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 import mindblown as mb
 import biografias_largo as bl
 
+# --- Proteccion: algunas versiones de Pillow lanzan "y1 must be greater than or equal to y0" en rounded_rectangle
+# con cajas muy bajas o radios casi iguales a la mitad de la altura. Se limita el radio y, si aun asi falla, se usa un rectangulo.
+_rr_original = ImageDraw.ImageDraw.rounded_rectangle
+
+
+def _rr_seguro(self, xy, radius=0, fill=None, outline=None, width=1, **kw):
+    try:
+        x0, y0, x1, y1 = [float(v) for v in xy]
+        if x1 < x0: x0, x1 = x1, x0
+        if y1 < y0: y0, y1 = y1, y0
+        r = max(0.0, min(float(radius), (min(x1 - x0, y1 - y0) / 2.0) * 0.9))
+        w = max(1, min(int(width), int(max(1, (min(x1 - x0, y1 - y0) / 2.0) - 1))))
+        return _rr_original(self, (x0, y0, x1, y1), r, fill=fill, outline=outline, width=w, **kw)
+    except ValueError:
+        return self.rectangle(xy if (xy[2] >= xy[0] and xy[3] >= xy[1]) else (min(xy[0], xy[2]), min(xy[1], xy[3]), max(xy[0], xy[2]), max(xy[1], xy[3])),
+                              fill=fill, outline=outline)
+
+
+ImageDraw.ImageDraw.rounded_rectangle = _rr_seguro
+
+
 ANCHO, ALTO, FPS = bl.ANCHO, bl.ALTO, bl.FPS
 SUBIR = os.environ.get("SUBIR", "1").strip() != "0"
 USAR_MASCOTA = os.environ.get("USAR_MASCOTA", "1").strip() != "0"
@@ -641,9 +662,14 @@ def clip_mascota(env: np.ndarray, t_ini: float, t_fin: float, tam: int, pos: tup
         clave = (nivel, paso, parp)
         if clave not in cache:
             if len(cache) > 40:
-                cache.clear()
+                u_ = cache.get("ultimo"); cache.clear(); cache["ultimo"] = u_
             dib = dibujar_host if PERSONAJE == "persona" else dibujar_mindy
-            cache[clave] = np.array(dib(tam, nivel / 5.0, parp, paso / 12.0, ss))
+            try:
+                cache[clave] = np.array(dib(tam, nivel / 5.0, parp, paso / 12.0, ss))
+            except Exception as e:   # un fallo al dibujar un cuadro nunca debe tumbar el video: se repite el ultimo bueno
+                print(f"Aviso personaje (cuadro {paso}): {type(e).__name__}: {mb._limpio(e)}", flush=True)
+                cache[clave] = cache.get("ultimo") if cache.get("ultimo") is not None else np.zeros((tam, tam, 4), "uint8")
+        cache["ultimo"] = cache[clave]
         return cache[clave]
     dur = t_fin - t_ini
     rgb = VideoClip(lambda t: cuadro(t)[:, :, :3], duration=dur)
