@@ -1,5 +1,5 @@
 # Top 10 largo (8-10 min) de Mind Blown. Guardar como .github/workflows/publicar_top10.yml
-name: Publicar Top 10 largo
+name: Publicar video largo (Mind Blown)
 
 on:
   schedule:
@@ -18,6 +18,11 @@ on:
         description: "Horas en privado antes de publicarse"
         required: false
         default: "24"
+      formato:
+        description: "Formato: mixto (al azar), top, datos, historia, quepasaria, versus, escala"
+        type: choice
+        options: [mixto, top, datos, historia, quepasaria, versus, escala]
+        default: mixto
       mascota:
         description: "Mostrar al presentador"
         type: boolean
@@ -61,6 +66,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TEMA_MANUAL: ${{ inputs.tema }}
           SUBIR: ${{ inputs.subir == false && '0' || '1' }}
+          FORMATO: ${{ inputs.formato == 'mixto' && '' || inputs.formato }}
           PERSONAJE: ${{ inputs.personaje || 'persona' }}
           USAR_MASCOTA: ${{ inputs.mascota == false && '0' || '1' }}
           REVISION_HORAS: ${{ inputs.revision_horas || '24' }}
