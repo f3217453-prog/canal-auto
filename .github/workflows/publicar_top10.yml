@@ -19,9 +19,14 @@ on:
         required: false
         default: "24"
       mascota:
-        description: "Mostrar el personaje Mindy"
+        description: "Mostrar al presentador"
         type: boolean
         default: true
+      personaje:
+        description: "Presentador: persona (ilustrado, por defecto) o robot (Mindy)"
+        type: choice
+        options: [persona, robot]
+        default: persona
 
 concurrency:
   group: publicar-largo
@@ -56,6 +61,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TEMA_MANUAL: ${{ inputs.tema }}
           SUBIR: ${{ inputs.subir == false && '0' || '1' }}
+          PERSONAJE: ${{ inputs.personaje || 'persona' }}
           USAR_MASCOTA: ${{ inputs.mascota == false && '0' || '1' }}
           REVISION_HORAS: ${{ inputs.revision_horas || '24' }}
           CLIP_LARGO_MIN_S: "6"
