@@ -23,7 +23,7 @@ import time
 
 import numpy as np
 import requests
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import mindblown as mb
 import biografias_largo as bl
@@ -31,6 +31,7 @@ import biografias_largo as bl
 ANCHO, ALTO, FPS = bl.ANCHO, bl.ALTO, bl.FPS
 SUBIR = os.environ.get("SUBIR", "1").strip() != "0"
 USAR_MASCOTA = os.environ.get("USAR_MASCOTA", "1").strip() != "0"
+PERSONAJE = os.environ.get("PERSONAJE", "persona").strip().lower()   # persona (presentador ilustrado) | robot (Mindy)
 CLIP_LARGO_MIN = float(os.environ.get("CLIP_LARGO_MIN_S", "6"))
 CLIP_LARGO_MAX = float(os.environ.get("CLIP_LARGO_MAX_S", "10"))
 MIN_PALABRAS_TOP = int(os.environ.get("MIN_PALABRAS_TOP", "900"))
@@ -320,44 +321,251 @@ def visuales_de_bloque(banco: Banco, bid: str, total: float, consultas: list, ro
 
 
 # ---------------------------------------------------------------- 3) personaje "Mindy" (robot-cerebro dibujado por codigo)
-def dibujar_mindy(tam: int, abierta: float = 0.0, parpadeo: bool = False, t: float = 0.0) -> Image.Image:
-    """RGBA tam x tam. `abierta` 0-1 abre la boca; `t` mueve la antena y el balanceo."""
-    S = tam * 2
-    u = S / 100.0
+def _mezcla(a, b, k):
+    return tuple(int(a[i] + (b[i] - a[i]) * k) for i in range(3))
+
+def _pegar_grad(im, box, forma, c_luz, c_sombra, luz=(0.35, 0.28), radio=0):
+    """Relleno con degradado radial (efecto 3D). forma: 'elipse' | 'rect'."""
+    x0, y0, x1, y1 = [int(round(v)) for v in box]
+    w, h = max(4, x1 - x0), max(4, y1 - y0)
+    yy, xx = np.mgrid[0:h, 0:w].astype("float32")
+    dx = (xx / w - luz[0]); dy = (yy / h - luz[1])
+    k = np.clip(np.sqrt(dx * dx + dy * dy) / 0.95, 0, 1) ** 1.2
+    arr = np.zeros((h, w, 4), "uint8")
+    for i in range(3):
+        arr[..., i] = (c_luz[i] + (c_sombra[i] - c_luz[i]) * k).astype("uint8")
+    arr[..., 3] = 255
+    m = Image.new("L", (w, h), 0); md = ImageDraw.Draw(m)
+    if forma == "elipse": md.ellipse((0, 0, w - 1, h - 1), fill=255)
+    else: md.rounded_rectangle((0, 0, w - 1, h - 1), int(radio), fill=255)
+    g = Image.fromarray(arr, "RGBA"); g.putalpha(m)
+    im.alpha_composite(g, (x0, y0))
+
+def _borde(im, box, forma, col, lw, radio=0):
+    d = ImageDraw.Draw(im); b = tuple(int(v) for v in box)
+    if forma == "elipse": d.ellipse(b, outline=col, width=lw)
+    else: d.rounded_rectangle(b, int(radio), outline=col, width=lw)
+
+def _brillo(im, box, col, blur):
+    cap = Image.new("RGBA", im.size, (0, 0, 0, 0)); ImageDraw.Draw(cap).ellipse(box, fill=col)
+    im.alpha_composite(cap.filter(ImageFilter.GaussianBlur(blur)))
+
+def dibujar_mindy(tam, abierta=0.0, parpadeo=False, t=0.0, ss=3):
+    S = tam * ss; u = S / 100.0
     im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    dy = math.sin(t * 2.2) * 1.4 * u
-    tinta = (38, 28, 72, 255)
-    lw = max(2, int(1.3 * u))
-    # cuerpo (hombros)
-    d.rounded_rectangle((26 * u, 80 * u + dy, 74 * u, 100 * u), 6 * u, fill=(124, 77, 255, 255), outline=tinta, width=lw)
-    d.ellipse((46 * u, 86 * u + dy, 54 * u, 94 * u + dy), fill=(255, 214, 64, 255), outline=tinta, width=max(1, lw - 1))
-    # antena
-    d.line((50 * u, 20 * u + dy, 50 * u, 8 * u + dy), fill=tinta, width=lw)
-    pulso = 0.5 + 0.5 * math.sin(t * 5)
-    c = (255, int(190 + 50 * pulso), int(60 + 60 * pulso), 255)
-    d.ellipse((45 * u, 1 * u + dy, 55 * u, 11 * u + dy), fill=c, outline=tinta, width=lw)
-    # cupula de cerebro
-    d.ellipse((20 * u, 12 * u + dy, 80 * u, 54 * u + dy), fill=(172, 128, 255, 255), outline=tinta, width=lw)
-    for box in ((28, 16, 52, 40), (48, 16, 72, 40), (34, 24, 66, 50)):
-        d.arc(tuple(v * u + (dy if i % 2 else 0) for i, v in enumerate(box)), 200, 340, fill=(104, 60, 214, 255), width=lw)
-    d.ellipse((30 * u, 18 * u + dy, 42 * u, 26 * u + dy), fill=(214, 190, 255, 255))
-    # cabeza
-    d.rounded_rectangle((16 * u, 40 * u + dy, 84 * u, 88 * u + dy), 15 * u, fill=(244, 244, 252, 255), outline=tinta, width=lw)
-    d.rounded_rectangle((23 * u, 48 * u + dy, 77 * u, 82 * u + dy), 10 * u, fill=(24, 20, 56, 255))
-    # ojos
-    alto_ojo = 2.2 * u if parpadeo else 11 * u
-    for cx in (38, 62):
-        d.ellipse(((cx - 6) * u, 58 * u + dy - alto_ojo / 2 + 5.5 * u, (cx + 6) * u, 58 * u + dy + alto_ojo / 2 + 5.5 * u),
-                  fill=(92, 225, 255, 255))
-        if not parpadeo:
-            d.ellipse(((cx - 3.5) * u, 56.5 * u + dy, (cx - 0.5) * u, 59.5 * u + dy), fill=(255, 255, 255, 255))
-    # mejillas y boca
-    for cx in (28, 72):
-        d.ellipse(((cx - 2.5) * u, 70 * u + dy, (cx + 2.5) * u, 74 * u + dy), fill=(255, 130, 170, 255))
+    tinta = (30, 20, 62, 255); lw = max(3, int(1.15 * u))
     ab = max(0.0, min(1.0, abierta))
-    h = (1.6 + 8.5 * ab) * u
-    d.rounded_rectangle((43 * u, 71 * u + dy, 57 * u, 71 * u + dy + h), min(h / 2, 4 * u), fill=(255, 120, 150, 255), outline=(255, 255, 255, 255), width=max(1, lw - 1))
+    fl = math.sin(t * 2.0) * 1.8 * u            # flotacion
+    ec = 1.0 + 0.035 * ab                        # estira al hablar
+    # sombra en el suelo (se encoge al subir)
+    sh = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).ellipse((30 * u, 95.5 * u, 70 * u, 99.5 * u), fill=(0, 0, 0, int(95 - 20 * math.sin(t * 2.0))))
+    im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(1.5 * u)))
+    # llama del propulsor
+    ll = 0.6 + 0.4 * math.sin(t * 17)
+    jet = Image.new("RGBA", (S, S), (0, 0, 0, 0)); jd = ImageDraw.Draw(jet)
+    jd.ellipse((41 * u, 92 * u + fl, 59 * u, (99 + 4 * ll) * u + fl), fill=(90, 220, 255, 170))
+    jd.ellipse((45 * u, 92 * u + fl, 55 * u, (96 + 3 * ll) * u + fl), fill=(255, 255, 255, 230))
+    im.alpha_composite(jet.filter(ImageFilter.GaussianBlur(1.2 * u)))
+    ay = 76 * u + fl
+    saluda = t < 3.2 or (math.sin(t * 0.9) > 0.8)
+    ang = math.sin(t * 9) if saluda else 0.0
+    def brazo(p0, p1, mano):
+        d = ImageDraw.Draw(im)
+        d.line((*p0, *p1), fill=tinta, width=int(7.4 * u)); d.line((*p0, *p1), fill=(226, 220, 255, 255), width=int(5 * u))
+        d.ellipse((p1[0] - 5.6 * u, p1[1] - 5.6 * u, p1[0] + 5.6 * u, p1[1] + 5.6 * u), fill=tinta)
+        _pegar_grad(im, (p1[0] - 4.6 * u, p1[1] - 4.6 * u, p1[0] + 4.6 * u, p1[1] + 4.6 * u), "elipse", (255, 255, 255), (206, 200, 240))
+    brazo((30 * u, ay + 3 * u), (15 * u, ay + 16 * u), False)       # izquierdo (detras)
+    if not saluda:
+        brazo((70 * u, ay + 3 * u), (85 * u, ay + 16 * u), True)
+    # cuerpo
+    _pegar_grad(im, (29 * u, 76 * u + fl, 71 * u, 97 * u + fl), "rect", (176, 130, 255), (84, 44, 200), radio=9 * u)
+    _borde(im, (29 * u, 76 * u + fl, 71 * u, 97 * u + fl), "rect", tinta, lw, 9 * u)
+    gl = 0.5 + 0.5 * math.sin(t * 4)
+    _brillo(im, (40 * u, 80 * u + fl, 60 * u, 94 * u + fl), (255, 220, 90, int(70 + 60 * gl)), 2.2 * u)
+    _pegar_grad(im, (44 * u, 82.5 * u + fl, 56 * u, 93.5 * u + fl), "elipse", (255, 250, 170), (255, 170, 40))
+    _borde(im, (44 * u, 82.5 * u + fl, 56 * u, 93.5 * u + fl), "elipse", tinta, lw - 1)
+    # cabeza (esfera achatada)
+    hb = (11 * u, 33 * u + fl, 89 * u, 91 * u + fl)
+    _pegar_grad(im, hb, "rect", (255, 255, 255), (178, 182, 224), luz=(0.3, 0.2), radio=24 * u)
+    _borde(im, hb, "rect", tinta, lw, 24 * u)
+    for x0 in (4.5, 89):     # auriculares
+        _pegar_grad(im, (x0 * u, 54 * u + fl, (x0 + 6.5) * u, 74 * u + fl), "rect", (170, 120, 255), (90, 50, 210), radio=3.2 * u)
+        _borde(im, (x0 * u, 54 * u + fl, (x0 + 6.5) * u, 74 * u + fl), "rect", tinta, lw - 1, 3.2 * u)
+    # pantalla
+    pb = (18 * u, 43 * u + fl, 82 * u, 85 * u + fl)
+    _pegar_grad(im, pb, "rect", (56, 48, 124), (14, 10, 42), luz=(0.5, 0.15), radio=15 * u)
+    _borde(im, pb, "rect", (10, 6, 28, 255), max(2, lw - 1), 15 * u)
+    # ojos grandes con iris, pupila y brillos
+    oh = (3.2 if parpadeo else 15.5) * u * (1 - 0.12 * ab)
+    mira = math.sin(t * 0.8) * 1.6 * u
+    for cx in (36, 64):
+        cx_ = cx * u + mira * 0.6; cy = 62 * u + fl
+        _brillo(im, (cx_ - 11 * u, cy - oh / 2 - 3 * u, cx_ + 11 * u, cy + oh / 2 + 3 * u), (70, 215, 255, 95), 2.6 * u)
+        if parpadeo:
+            ImageDraw.Draw(im).rounded_rectangle((cx_ - 7.5 * u, cy - 1.4 * u, cx_ + 7.5 * u, cy + 1.4 * u), 1.4 * u, fill=(120, 235, 255, 255))
+            continue
+        _pegar_grad(im, (cx_ - 7.6 * u, cy - oh / 2, cx_ + 7.6 * u, cy + oh / 2), "elipse", (190, 250, 255), (30, 150, 235), luz=(0.5, 0.2))
+        pr = 3.6 * u
+        ImageDraw.Draw(im).ellipse((cx_ - pr + mira * 0.4, cy - pr + 1.2 * u, cx_ + pr + mira * 0.4, cy + pr + 1.2 * u), fill=(12, 36, 96, 255))
+        d = ImageDraw.Draw(im)
+        d.ellipse((cx_ - 5.2 * u, cy - 6.4 * u, cx_ - 1.2 * u, cy - 2.4 * u), fill=(255, 255, 255, 255))
+        d.ellipse((cx_ + 1.8 * u, cy + 2.2 * u, cx_ + 4.2 * u, cy + 4.6 * u), fill=(255, 255, 255, 200))
+    # cejas
+    d = ImageDraw.Draw(im); sube = (1.2 + 2.6 * ab) * u
+    d.line((29 * u, 49.5 * u + fl - sube * 0.2, 43 * u, 48 * u + fl - sube), fill=(160, 235, 255, 255), width=int(1.6 * u))
+    d.line((57 * u, 48 * u + fl - sube, 71 * u, 49.5 * u + fl - sube * 0.2), fill=(160, 235, 255, 255), width=int(1.6 * u))
+    # mejillas
+    for cx in (26.5, 73.5):
+        _brillo(im, ((cx - 3.8) * u, 71 * u + fl, (cx + 3.8) * u, 77 * u + fl), (255, 110, 170, 190), 1.0 * u)
+    # boca (visemas)
+    mx0, mx1, my = 43 * u, 57 * u, 72 * u + fl
+    d = ImageDraw.Draw(im)
+    if ab < 0.12:
+        d.arc((mx0, my - 3.4 * u, mx1, my + 4.4 * u), 15, 165, fill=(255, 140, 170, 255), width=int(1.7 * u))
+    else:
+        hh = (1.6 + 9.5 * ab) * u; ww = (1 - 0.18 * ab)
+        c0 = 50 * u
+        bx0, bx1 = c0 - 7 * u * ww, c0 + 7 * u * ww
+        d.rounded_rectangle((bx0, my, bx1, my + hh), min(hh / 2, 6 * u), fill=(110, 16, 54, 255), outline=(255, 150, 180, 255), width=max(2, lw - 1))
+        if ab > 0.3:
+            d.ellipse((bx0 + 2.6 * u, my + hh - 3.6 * u, bx1 - 2.6 * u, my + hh + 0.6 * u), fill=(255, 105, 140, 255))
+        if ab > 0.2:
+            d.rounded_rectangle((bx0 + 1.6 * u, my + 0.5 * u, bx1 - 1.6 * u, my + 2.4 * u), 1 * u, fill=(255, 255, 255, 255))
+    # reflejo de cristal
+    rf = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(rf).polygon([(22 * u, 46 * u + fl), (42 * u, 46 * u + fl), (30 * u, 66 * u + fl), (22 * u, 66 * u + fl)], fill=(255, 255, 255, 40))
+    im.alpha_composite(rf)
+    # cupula de cristal con cerebro luminoso dentro
+    db = (24 * u, 2.5 * u + fl, 76 * u, 39 * u + fl)
+    d = ImageDraw.Draw(im)
+    _brillo(im, (db[0] - 4 * u, db[1] - 4 * u, db[2] + 4 * u, db[3] + 2 * u), (190, 120, 255, int(60 + 40 * math.sin(t * 3))), 3.2 * u)
+    _pegar_grad(im, db, "elipse", (200, 235, 255), (110, 140, 235), luz=(0.3, 0.2))
+    cb = (29 * u, 7 * u + fl, 71 * u, 36 * u + fl)
+    _pegar_grad(im, cb, "elipse", (255, 170, 230), (170, 80, 230), luz=(0.35, 0.25))
+    pul = 0.5 + 0.5 * math.sin(t * 3.4)
+    _brillo(im, (36 * u, 12 * u + fl, 64 * u, 30 * u + fl), (255, 230, 255, int(80 + 90 * pul)), 3 * u)
+    d = ImageDraw.Draw(im); pl = (120, 40, 190, 255)
+    d.line((50 * u, 8 * u + fl, 50 * u, 25 * u + fl), fill=pl, width=int(1.1 * u))
+    for box, a0, a1 in (((31, 9, 50, 26), 190, 350), ((50, 9, 69, 26), 190, 350), ((33, 18, 50, 36), 200, 340), ((50, 18, 67, 36), 200, 340)):
+        d.arc(tuple(v * u + (fl if i % 2 else 0) for i, v in enumerate(box)), a0, a1, fill=pl, width=int(1.1 * u))
+    # chispas
+    for k in range(3):
+        ph = (t * 1.6 + k / 3.0) % 1.0
+        sx = (36 + 28 * ((k * 0.37 + ph * 0.9) % 1.0)) * u; sy = (27 - 16 * ph) * u + fl
+        r = (1.6 * (1 - ph)) * u
+        d.ellipse((sx - r, sy - r, sx + r, sy + r), fill=(255, 255, 200, int(255 * (1 - ph))))
+    # cristal: borde y reflejos
+    d.ellipse(db, outline=(235, 245, 255, 235), width=lw)
+    d.arc((db[0] + 3 * u, db[1] + 2.5 * u, db[0] + 26 * u, db[1] + 20 * u), 200, 285, fill=(255, 255, 255, 235), width=int(1.8 * u))
+    d.ellipse((db[0] + 38 * u, db[1] + 6 * u, db[0] + 41 * u, db[1] + 9 * u), fill=(255, 255, 255, 230))
+    d.ellipse((db[0] - 0.3 * u, db[1] + 28 * u, db[0] + 53.7 * u, db[1] + 40 * u), outline=None)
+    # brazo derecho (delante, saluda)
+    hx, hy = 72 * u, ay + 3 * u
+    ex, ey = 91 * u + 2.5 * u * ang, ay - 9 * u + 4 * u * ang if saluda else ay + 16 * u
+    if saluda:
+        brazo((hx, hy), (ex, ey), True)
+    # inclinacion suave de cabeza/cuerpo y squash
+    rot = math.sin(t * 1.3) * 2.2 + 3.0 * ab * math.sin(t * 7)
+    im = im.rotate(rot, resample=Image.BICUBIC, center=(S / 2, S * 0.95))
+    return im.resize((tam, tam), Image.LANCZOS)
+
+
+PIEL_L, PIEL_S = (255, 214, 182), (214, 160, 124)
+PELO, PELO_L = (52, 34, 28), (104, 70, 52)
+
+def dibujar_host(tam, abierta=0.0, parpadeo=False, t=0.0, ss=3):
+    S = tam * ss; u = S / 100.0
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ab = max(0.0, min(1.0, abierta))
+    resp = math.sin(t * 1.6) * 0.9 * u                 # respiracion (hombros)
+    asent = (math.sin(t * 5.5) * 0.7 + 0.3) * ab * 1.1 * u   # cabeceo al hablar
+    dx = math.sin(t * 0.7) * 0.9 * u
+    lw = max(2, int(0.9 * u)); tinta = (40, 26, 30, 255)
+    # sombra tras el busto
+    sh = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).ellipse((12 * u, 94 * u, 88 * u, 101 * u), fill=(0, 0, 0, 70))
+    im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(1.6 * u)))
+    # torso: sudadera
+    tb = (8 * u, 72 * u - resp, 90 * u, 112 * u)
+    _pegar_grad(im, tb, "rect", (110, 96, 236), (58, 44, 150), luz=(0.4, 0.1), radio=22 * u)
+    _borde(im, tb, "rect", (30, 22, 80, 255), lw, 22 * u)
+    d = ImageDraw.Draw(im)
+    # cuello y camiseta
+    nb = (40 * u, 56 * u + asent, 60 * u, 78 * u - resp)
+    _pegar_grad(im, nb, "rect", (232, 182, 148), (178, 126, 96), luz=(0.5, 0.2), radio=5 * u)
+    d.polygon([(38 * u, 74 * u - resp), (62 * u, 74 * u - resp), (50 * u, 90 * u - resp)], fill=(246, 244, 255, 255), outline=(30, 22, 80, 255))
+    d.polygon([(43 * u, 74 * u - resp), (57 * u, 74 * u - resp), (50 * u, 83 * u - resp)], fill=(226, 170, 138, 255))
+    d.line((37 * u, 74 * u - resp, 50 * u, 91 * u - resp), fill=(30, 22, 80, 255), width=lw)
+    d.line((63 * u, 74 * u - resp, 50 * u, 91 * u - resp), fill=(30, 22, 80, 255), width=lw)
+    for x in (46, 54):   # cordones
+        d.line((x * u, 86 * u - resp, x * u, 97 * u - resp), fill=(240, 240, 255, 255), width=int(0.9 * u))
+    # --- cabeza (todo se desplaza con asent/dx)
+    oy = asent
+    # pelo (atras)
+    _pegar_grad(im, (25 * u + dx, 7 * u + oy, 75 * u + dx, 50 * u + oy), "elipse", PELO_L, PELO, luz=(0.3, 0.15))
+    # orejas
+    for x0 in (24.2, 71.8):
+        _pegar_grad(im, (x0 * u + dx, 41 * u + oy, (x0 + 4) * u + dx, 54 * u + oy), "elipse", (240, 196, 162), (200, 148, 116))
+        _borde(im, (x0 * u + dx, 41 * u + oy, (x0 + 4) * u + dx, 54 * u + oy), "elipse", (150, 100, 78, 255), max(1, lw - 1))
+    # cara
+    fb = (27 * u + dx, 16 * u + oy, 73 * u + dx, 68 * u + oy)
+    _pegar_grad(im, fb, "elipse", PIEL_L, PIEL_S, luz=(0.38, 0.3))
+    _borde(im, fb, "elipse", (160, 106, 82, 255), max(1, lw - 1))
+    d = ImageDraw.Draw(im)
+    # flequillo con tupe
+    pts = [(25, 36), (24, 22), (30, 11), (44, 6), (58, 6.5), (70, 12), (76, 24), (75, 38), (71, 30), (66, 22), (56, 20), (46, 23), (36, 24), (31, 28)]
+    pts = [((x * u + dx), (y * u + oy)) for x, y in pts]
+    d.polygon(pts, fill=PELO, outline=(28, 18, 14, 255))
+    d.polygon([(30 * u + dx, 13 * u + oy), (46 * u + dx, 8 * u + oy), (58 * u + dx, 9 * u + oy), (48 * u + dx, 12 * u + oy)], fill=PELO_L)
+    d.line((36 * u + dx, 20 * u + oy, 60 * u + dx, 17.5 * u + oy), fill=(86, 58, 44, 255), width=int(0.8 * u))
+    # cejas
+    sube = (0.5 + 2.4 * ab) * u
+    for x0, x1, a in ((33, 45, 1), (55, 67, -1)):
+        y0 = (33.2 if a == 1 else 32.4) * u - sube * (0.2 if a == 1 else 1.0)
+        y1 = (32.4 if a == 1 else 33.2) * u - sube * (1.0 if a == 1 else 0.2)
+        d.line((x0 * u + dx, y0 + oy, x1 * u + dx, y1 + oy), fill=(48, 30, 24, 255), width=int(1.9 * u))
+    # ojos
+    mira = math.sin(t * 0.6) * 0.9 * u
+    for cx in (39, 61):
+        cxp = cx * u + dx; cy = 41.5 * u + oy
+        if parpadeo:
+            d.arc((cxp - 4.4 * u, cy - 2.2 * u, cxp + 4.4 * u, cy + 2.2 * u), 10, 170, fill=(70, 40, 32, 255), width=int(1.3 * u))
+            continue
+        d.ellipse((cxp - 4.6 * u, cy - 3.2 * u, cxp + 4.6 * u, cy + 3.2 * u), fill=(252, 250, 250, 255), outline=(150, 100, 82, 255), width=max(1, lw - 1))
+        _pegar_grad(im, (cxp - 2.7 * u + mira, cy - 2.7 * u, cxp + 2.7 * u + mira, cy + 2.7 * u), "elipse", (150, 96, 54), (60, 34, 20), luz=(0.4, 0.3))
+        d = ImageDraw.Draw(im)
+        d.ellipse((cxp - 1.2 * u + mira, cy - 1.2 * u, cxp + 1.2 * u + mira, cy + 1.2 * u), fill=(14, 8, 8, 255))
+        d.ellipse((cxp - 1.6 * u + mira, cy - 2.2 * u, cxp - 0.2 * u + mira, cy - 0.8 * u), fill=(255, 255, 255, 255))
+        d.arc((cxp - 4.7 * u, cy - 3.8 * u, cxp + 4.7 * u, cy + 2.6 * u), 195, 345, fill=(40, 24, 20, 255), width=int(1.1 * u))
+    # nariz
+    d.arc((46.4 * u + dx, 45 * u + oy, 53.6 * u + dx, 54 * u + oy), 20, 160, fill=(170, 112, 88, 255), width=int(1.0 * u))
+    _brillo(im, (48 * u + dx, 46 * u + oy, 52 * u + dx, 50 * u + oy), (255, 236, 220, 110), 0.8 * u)
+    d = ImageDraw.Draw(im)
+    # mejillas
+    for cx in (33.5, 66.5):
+        _brillo(im, ((cx - 3.8) * u + dx, 50.5 * u + oy, (cx + 3.8) * u + dx, 56 * u + oy), (255, 130, 120, 70), 1.2 * u)
+    d = ImageDraw.Draw(im)
+    # boca (visemas)
+    mx = 50 * u + dx; my = 59 * u + oy
+    if ab < 0.1:
+        d.arc((mx - 6 * u, my - 4 * u, mx + 6 * u, my + 3.2 * u), 15, 165, fill=(168, 74, 80, 255), width=int(1.4 * u))
+    else:
+        w = (4.6 + 1.6 * (1 - ab)) * u; h = (1.2 + 6.8 * ab) * u
+        d.rounded_rectangle((mx - w, my - 0.6 * u, mx + w, my - 0.6 * u + h), min(h / 2, 4 * u), fill=(96, 26, 40, 255), outline=(150, 62, 70, 255), width=max(1, lw - 1))
+        d.rounded_rectangle((mx - w + 0.9 * u, my - 0.6 * u + 0.3 * u, mx + w - 0.9 * u, my - 0.6 * u + min(h, 2.4 * u)), 0.8 * u, fill=(252, 250, 248, 255))
+        if ab > 0.35:
+            d.ellipse((mx - w * 0.6, my - 0.6 * u + h - 2.6 * u, mx + w * 0.6, my - 0.6 * u + h + 0.4 * u), fill=(214, 96, 110, 255))
+    # gafas redondas
+    for cx in (39, 61):
+        cxp = cx * u + dx; cy = 41.5 * u + oy
+        d.ellipse((cxp - 7.6 * u, cy - 6.8 * u, cxp + 7.6 * u, cy + 6.8 * u), outline=(36, 30, 52, 255), width=int(1.3 * u))
+        d.arc((cxp - 6 * u, cy - 5.4 * u, cxp + 6 * u, cy + 5.4 * u), 205, 255, fill=(255, 255, 255, 190), width=int(1.0 * u))
+    d.line((46.6 * u + dx, 40.6 * u + oy, 53.4 * u + dx, 40.6 * u + oy), fill=(36, 30, 52, 255), width=int(1.2 * u))
+    for s_ in (-1, 1):
+        d.line((50 * u + s_ * 15.4 * u + dx, 40.8 * u + oy, 50 * u + s_ * 23.4 * u + dx, 43.5 * u + oy), fill=(36, 30, 52, 255), width=int(1.1 * u))
+    rot = math.sin(t * 1.1) * 1.2 + 1.6 * ab * math.sin(t * 6)
+    im = im.rotate(rot, resample=Image.BICUBIC, center=(S / 2, S * 0.9))
     return im.resize((tam, tam), Image.LANCZOS)
 
 
@@ -375,15 +583,23 @@ def envolvente_voz(audio_path: str, fps: int) -> np.ndarray:
 
 
 def clip_mascota(env: np.ndarray, t_ini: float, t_fin: float, tam: int, pos: tuple):
+    """Mindy animada: boca segun la voz (6 niveles), parpadeo, flotacion y saludo. Se dibuja a ~12 imagenes/s con cache."""
     from moviepy.editor import VideoClip
     cache = {}
+    ss = 3 if tam >= 400 else 2
     def cuadro(t):
         k = int(round((t + t_ini) * FPS))
-        if cache.get("k") != k:
-            ab = float(env[min(k, len(env) - 1)]) if len(env) else 0.0
-            parp = ((t + t_ini) % 3.4) < 0.14
-            cache["k"], cache["a"] = k, np.array(dibujar_mindy(tam, ab, parp, t + t_ini))
-        return cache["a"]
+        ab = float(env[min(k, len(env) - 1)]) if len(env) else 0.0
+        nivel = int(round(ab * 5))
+        paso = int((t + t_ini) * 12)
+        parp = ((t + t_ini) % 3.4) < 0.14
+        clave = (nivel, paso, parp)
+        if clave not in cache:
+            if len(cache) > 40:
+                cache.clear()
+            dib = dibujar_host if PERSONAJE == "persona" else dibujar_mindy
+            cache[clave] = np.array(dib(tam, nivel / 5.0, parp, paso / 12.0, ss))
+        return cache[clave]
     dur = t_fin - t_ini
     rgb = VideoClip(lambda t: cuadro(t)[:, :, :3], duration=dur)
     msc = VideoClip(lambda t: cuadro(t)[:, :, 3] / 255.0, ismask=True, duration=dur)
@@ -485,7 +701,7 @@ def miniatura_top10(base_png: str, texto: str, salida="miniatura_top10.jpg") -> 
     for l in lineas:
         d.text((48, y), l, font=f, fill=(255, 214, 64), stroke_width=7, stroke_fill=(0, 0, 0)); y += 118
     if USAR_MASCOTA:
-        m = dibujar_mindy(430, 0.8, False, 1.0)
+        m = (dibujar_host if PERSONAJE == "persona" else dibujar_mindy)(430, 0.8, False, 1.0)
         im.paste(m, (1280 - 440, 720 - 430), m)
     im.save(salida, quality=92)
     return salida
