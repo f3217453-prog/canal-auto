@@ -586,6 +586,16 @@ PAUSA_TTS = float(os.environ.get("PAUSA_TTS", "0.6"))          # espera entre fr
 ESPERAS_TTS = [4, 8, 15, 25, 40, 60]                            # reintentos con espera creciente
 
 
+VOZ_ALT = ["en-US-ChristopherNeural", "en-US-GuyNeural"]
+
+
+def limpiar_para_voz(t: str) -> str:
+    """Deja solo letras, numeros y puntuacion basica (los simbolos raros hacen que el servicio de voz corte la conexion)."""
+    t = t.replace("&", " and ").replace("%", " percent").replace("°", " degrees ").replace("–", "-").replace("—", ", ")
+    t = re.sub(r"[^A-Za-z0-9\s.,;:?!'\-]", " ", t)
+    return re.sub(r"\s+", " ", t).strip() or "Okay."
+
+
 async def _tts_frase(texto, ruta, voz):
     # Mismo camino que ya funciona en los Shorts (mb._tts: flujo con WordBoundary), con la velocidad algo mas calmada.
     await mb._tts(texto, ruta, voz, "-3%", "+0Hz")
@@ -602,19 +612,25 @@ def generar_voz(guion: dict, carpeta="audio_largo"):
         for i, f in enumerate(b["frases"]):
             ruta = f"{carpeta}/f{n:04d}.mp3"
             ultimo = ""
-            for intento in range(len(ESPERAS_TTS) + 1):
+            limpio = limpiar_para_voz(f["t"])
+            # intentos: texto original -> texto limpio -> voces alternativas -> espera larga y de nuevo la voz principal
+            plan = [(f["t"], VOZ_LARGO, 2), (limpio, VOZ_LARGO, 4), (limpio, VOZ_ALT[0], 6), (limpio, VOZ_ALT[1], 8),
+                    (limpio, VOZ_LARGO, 25), (limpio, VOZ_ALT[0], 45), (limpio, VOZ_LARGO, 60)]
+            for intento, (txt, voz, espera) in enumerate(plan):
                 try:
-                    asyncio.run(_tts_frase(f["t"], ruta, VOZ_LARGO))
+                    asyncio.run(_tts_frase(txt, ruta, voz))
                     if os.path.getsize(ruta) < 800:
                         raise RuntimeError("audio vacio")
+                    if voz != VOZ_LARGO:
+                        print(f"   frase {n}: se uso la voz alternativa {voz}", flush=True)
                     break
                 except Exception as e:
                     ultimo = f"{type(e).__name__}: {mb._limpio(e)}"[:300]
-                    print(f"Aviso voz frase {n} (intento {intento + 1}): {ultimo}", flush=True)
-                    if intento < len(ESPERAS_TTS):
-                        time.sleep(ESPERAS_TTS[intento])
+                    print(f"Aviso voz frase {n} (intento {intento + 1}, {voz}): {ultimo}", flush=True)
+                    print(f"   texto: {txt[:160]!r}", flush=True)
+                    time.sleep(espera)
             else:
-                raise RuntimeError(f"No se pudo generar la voz en la frase {n} ({VOZ_LARGO}): {ultimo}")
+                raise RuntimeError(f"No se pudo generar la voz en la frase {n} ({VOZ_LARGO}): {ultimo} | texto: {f['t'][:120]!r}")
             time.sleep(PAUSA_TTS)
             a = AudioFileClip(ruta)
             pausa = 0.7 if i == len(b["frases"]) - 1 else 0.22
