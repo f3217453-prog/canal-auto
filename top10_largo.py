@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Top 10 largo (8-10 min, 16:9) para el canal Mind Blown: animales, oceano, espacio, ciencia, cuerpo humano, records.
+"""Video largo (8-10 min, 16:9; formatos: top 10, 8 datos, historia explicada) para el canal Mind Blown: animales, oceano, espacio, ciencia, cuerpo humano, records.
 
 Todo automatico, sin archivos extra:
   1. Elige un tema de la lista TEMAS (sin repetir) y pide a Gemini el guion (2-3 llamadas en total, sin busqueda de Google).
@@ -56,29 +56,72 @@ TEMAS = [
 ]
 
 # ---------------------------------------------------------------- 1) guion
-PROMPT_TOP = """You are a scriptwriter for a faceless YouTube channel about mind-blowing facts. Write the voice-over for an 8-9 minute countdown video titled around: "Top 10 {tema}".
+FORMATOS = {
+    "top": dict(n=10, regresiva=True, badge="TOP 10", etiqueta=lambda n: f"#{n}", frases="6-8",
+                que='a countdown video titled around: "Top 10 {tema}"',
+                orden="Countdown from #10 to #1, each entry stronger than the last. The #1 entry must pay off the promise made in the hook.",
+                titulo='starts with "Top 10"', pregunta="which entry surprised them most"),
+    "datos": dict(n=8, regresiva=False, badge="8 FACTS", etiqueta=lambda n: f"FACT {n}", frases="8-10",
+                  que='a facts video: "8 mind-blowing facts about {tema}"',
+                  orden="Facts numbered 1 to 8 in the order they are told, the last one the most surprising, paying off the promise made in the hook.",
+                  titulo='contains the number 8 and the word facts, e.g. "8 Facts About ... That Sound Fake"', pregunta="which fact surprised them most"),
+    "historia": dict(n=6, regresiva=False, badge="MIND BLOWN", etiqueta=lambda n: "", frases="10-12",
+                     que='an explainer told as a story about ONE single fascinating subject inside this theme: {tema}. Six chapters: the setup, the mystery, how it really works, the surprising twist, why it matters, what comes next',
+                     orden="Chapters 1 to 6 in story order, each chapter with a clear chapter name. Build curiosity: every chapter ends with a question that the next one answers. The last chapter pays off the hook.",
+                     titulo='is a curiosity question or starts with "The Strange Truth About" (no list numbers)', pregunta="what they would like to learn about next"),
+    "quepasaria": dict(n=6, regresiva=False, badge="WHAT IF?", etiqueta=lambda n: "", frases="10-12",
+                        que='a "What would happen if..." thought-experiment video about ONE single curious scenario inside this theme: {tema}. Use only real science to reason step by step (nothing that endangers or harms people, no disaster fiction). Six stages: the setup, the first effect, the strange second effect, the big turning point, the most surprising consequence, what it teaches us',
+                        orden="Stages 1 to 6 in order, each stage with a short stage name. The consequences escalate. The last stage pays off the hook.",
+                        titulo='starts with "What If" and describes the scenario (no list numbers)', pregunta="what scenario they want explained next"),
+    "versus": dict(n=6, regresiva=False, badge="WHO WINS?", etiqueta=lambda n: f"ROUND {n}", frases="8-10",
+                   que='a face-off video: six "who would win" or "which is bigger/faster/stronger" matchups between two animals, natural phenomena or space objects inside this theme: {tema}. Compare real traits (speed, size, senses, strength). No gore, no cruelty, no human victims',
+                   orden="Rounds 1 to 6. The entry name is the matchup, for example Orca vs Great White. In every round give two real facts for each side, then declare a clear winner and explain why. The last round is the most surprising and pays off the hook.",
+                   titulo='asks who wins or which is stronger/bigger/faster (no list numbers)', pregunta="who they think should be in the next face-off"),
+    "escala": dict(n=8, regresiva=False, badge="HOW BIG?", etiqueta=lambda n: f"{n}/8", frases="8-9",
+                   que='a size-comparison video: from the smallest to the biggest, eight real things inside this theme: {tema}. Make the scale feel huge with simple comparisons (a bus, a football field, a city block, a grain of sand)',
+                   orden="Entries 1 to 8 ordered strictly from smallest to biggest. Each entry gives its size in rounded numbers and a vivid comparison. The last entry is the biggest and pays off the hook.",
+                   titulo='is about how big or how small things really are, e.g. "How Big Are These ...? (Size Comparison)"', pregunta="what they want to see compared next"),
+}
+FMT_ID = "top"
+FMT = FORMATOS["top"]
+
+
+def elegir_formato() -> str:
+    manual = os.environ.get("FORMATO", "").strip().lower()
+    if manual in FORMATOS:
+        return manual
+    return random.choices(["top", "datos", "historia", "quepasaria", "versus", "escala"], weights=[3, 2, 2, 2, 2, 2])[0]
+
+
+PROMPT_BASE = """You are a scriptwriter for a faceless YouTube channel about mind-blowing facts. Write the voice-over for an 8-9 minute video: {que}.
 
 HARD RULES
 - English. Short spoken sentences (9-18 words). Total 1000-1350 words.
 - Every claim must be a well-established fact that you are highly confident about. Prefer general statements. When you give a number, ROUND it or say "about", "more than", "nearly". No decimals, no exact long figures, no records you are unsure about.
 - No living people, no politics, no tragedies, no medical advice, no violence against humans, no conspiracy ideas, no "scientists say" without being sure.
 - No quotation marks anywhere. No emojis. No URLs.
-- Countdown from #10 to #1, each entry stronger than the last. The #1 entry must pay off the promise made in the hook.
-- Each entry: 6-8 sentences. Start with the name of the thing, then the surprising fact, then why it matters, end with a small cliffhanger toward the next entry (except #1).
-- "hook": 3-4 sentences, the first one must be a bold concrete claim or question, then promise that #1 will be the most surprising, no greeting, no channel name.
+- {orden}
+- Exactly {n} entries. Each entry: {frases} sentences. Start with the name of the thing or the chapter idea, then the surprising fact, then why it matters, and end with a small cliffhanger toward the next entry (except the last).
+- Retention: every second entry add a short pattern interrupt sentence such as "But here is where it gets strange." Never say "like and subscribe" before the end.\n- "hook": 3-4 sentences, the first one must be a bold concrete claim or question, then promise a payoff at the end, no greeting, no channel name.
 - "intro": 1-2 sentences max, no greeting.
-- "cierre": 2-3 sentences: one memorable idea, then ask viewers which entry surprised them most in the comments, then invite them to subscribe for more.
+- "cierre": 2-3 sentences: one memorable idea, then ask viewers {pregunta} in the comments, then invite them to subscribe for more.
 - "busquedas": for each entry exactly 4 DIFFERENT stock-footage search phrases (2-4 words each, concrete and filmable, in English, e.g. "anglerfish deep sea", "octopus camouflage"). Never use abstract words.
 - "busquedas_hook": 3 phrases, "busquedas_generales": 4 generic phrases about the topic.
-- "titulo": max 62 characters, starts with "Top 10", curiosity but truthful. "titulos_alt": 3 alternatives. "miniatura": 2-4 words in capitals for the thumbnail.
+- "titulo": max 62 characters, {titulo}, curiosity but truthful. "titulos_alt": 3 alternatives. "miniatura": 2-4 words in capitals for the thumbnail.
 
 Return ONLY this JSON (no markdown):
 {{"titulo": "...", "titulos_alt": ["...", "...", "..."], "miniatura": "...",
  "hook": ["..."], "intro": ["..."],
- "entradas": [{{"n": 10, "nombre": "2-5 words", "texto": ["sentence", "..."], "busquedas": ["a", "b", "c", "d"]}}, ... down to n=1],
+ "entradas": [{{"n": 1, "nombre": "2-5 words", "texto": ["sentence", "..."], "busquedas": ["a", "b", "c", "d"]}}, ... {n} entries in the order they are told, numbered as described above],
  "cierre": ["..."], "busquedas_hook": ["a", "b", "c"], "busquedas_generales": ["a", "b", "c", "d"]}}"""
 
-PROMPT_VERIF = """You are a strict fact-checker for a popular-science video. Below are the entries of a Top 10 script as JSON.
+
+def prompt_guion(tema: str) -> str:
+    return PROMPT_BASE.format(que=FMT["que"].format(tema=tema), orden=FMT["orden"], n=FMT["n"], frases=FMT["frases"],
+                              pregunta=FMT["pregunta"], titulo=FMT["titulo"])
+
+
+PROMPT_VERIF = """You are a strict fact-checker for a popular-science video. Below are the entries of a script as JSON.
 For each sentence: keep it if it is certainly true. If it is doubtful, exaggerated or too precise, REWRITE it into a safer, more general sentence that is certainly true (round numbers, use "about" or "more than", or remove the number). Never add new risky claims. Keep the same JSON structure, the same entries and about the same number of sentences, keep the spoken style, no quotation marks.
 Return ONLY the JSON with the key "entradas" (same format as the input).
 
@@ -120,10 +163,12 @@ def depurar_guion(g: dict):
     if not isinstance(g, dict):
         return None, "no es JSON"
     entradas = g.get("entradas")
-    if not isinstance(entradas, list) or len(entradas) != 10:
-        return None, "no hay 10 entradas"
-    entradas = sorted((e for e in entradas if isinstance(e, dict)), key=lambda e: -int(e.get("n", 0) or 0))
-    if [int(e.get("n", 0) or 0) for e in entradas] != list(range(10, 0, -1)):
+    N = FMT["n"]
+    if not isinstance(entradas, list) or len(entradas) != N:
+        return None, f"no hay {N} entradas"
+    orden = list(range(N, 0, -1)) if FMT["regresiva"] else list(range(1, N + 1))
+    entradas = sorted((e for e in entradas if isinstance(e, dict)), key=lambda e: orden.index(int(e.get("n", 0) or 0)) if int(e.get("n", 0) or 0) in orden else 99)
+    if [int(e.get("n", 0) or 0) for e in entradas] != orden:
         return None, "numeracion incorrecta"
     limpias = []
     for e in entradas:
@@ -131,7 +176,7 @@ def depurar_guion(g: dict):
         if not texto:
             return None, f"entrada #{e.get('n')} con pocas frases validas"
         qs = [q for q in (_limpia(q) for q in e.get("busquedas", [])) if 1 <= len(q.split()) <= 5][:5]
-        nombre = _limpia(e.get("nombre", "")) or f"Number {e.get('n')}"
+        nombre = _limpia(e.get("nombre", "")) or f"Part {e.get('n')}"
         if RIESGO.search(nombre):
             return None, f"nombre de riesgo en #{e.get('n')}"
         limpias.append({"n": int(e["n"]), "nombre": nombre[:48], "texto": texto, "busquedas": qs})
@@ -148,7 +193,7 @@ def depurar_guion(g: dict):
     if not titulos:
         return None, "sin titulo publicable"
     qs = lambda k: [q for q in (_limpia(x) for x in g.get(k, []) or []) if 1 <= len(q.split()) <= 5]
-    return {"titulos": titulos, "miniatura": _limpia(g.get("miniatura", ""))[:28] or "TOP 10", "hook": hook,
+    return {"titulos": titulos, "miniatura": _limpia(g.get("miniatura", ""))[:28] or FMT["badge"], "hook": hook,
             "intro": _frases_ok(g.get("intro"), 0)[:2], "entradas": limpias, "cierre": cierre,
             "busquedas_hook": qs("busquedas_hook")[:4], "busquedas_generales": qs("busquedas_generales")[:6],
             "palabras": palabras}, ""
@@ -157,7 +202,7 @@ def depurar_guion(g: dict):
 def generar_guion(tema: str):
     """Hasta 3 intentos de guion (cada intento = 1 llamada) + 1 llamada de verificacion sobre el mejor."""
     for intento in range(3):
-        texto = mb._gemini_texto(PROMPT_TOP.format(tema=tema), temperature=0.8, max_tokens=14000, timeout=240)
+        texto = mb._gemini_texto(prompt_guion(tema), temperature=0.8, max_tokens=14000, timeout=240)
         g, motivo = depurar_guion(mb._json_de(texto, "{"))
         if g:
             break
@@ -170,7 +215,7 @@ def generar_guion(tema: str):
                               temperature=0.1, max_tokens=12000, timeout=240)
         r = mb._json_de(t2, "{") or {}
         nuevas = {int(e["n"]): _frases_ok(e.get("texto"), 5) for e in r.get("entradas", []) if isinstance(e, dict) and e.get("n")}
-        if sorted(nuevas) == list(range(1, 11)) and all(nuevas.values()):
+        if sorted(nuevas) == list(range(1, FMT["n"] + 1)) and all(nuevas.values()):
             cambios = 0
             for e in g["entradas"]:
                 if nuevas[e["n"]] != e["texto"]:
@@ -610,14 +655,16 @@ def clip_mascota(env: np.ndarray, t_ini: float, t_fin: float, tam: int, pos: tup
 def _insignia(n: int, nombre: str) -> Image.Image:
     f1, f2 = ImageFont.truetype(bl.FUENTE, 92), ImageFont.truetype(bl.FUENTE, 46)
     tmp = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    etq = FMT["etiqueta"](n)
     ancho_nombre = int(tmp.textlength(nombre.upper(), font=f2))
-    w = 40 + int(tmp.textlength(f"#{n}", font=f1)) + 34 + ancho_nombre + 30
+    w = 40 + (int(tmp.textlength(etq, font=f1)) + 34 if etq else 0) + ancho_nombre + 30
     im = Image.new("RGBA", (min(w, ANCHO - 120), 130), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     d.rounded_rectangle((0, 0, im.width, 130), 28, fill=(20, 14, 48, 205))
     x = 24
-    d.text((x, 65), f"#{n}", font=f1, fill=(255, 214, 64), anchor="lm", stroke_width=4, stroke_fill=(0, 0, 0))
-    x += int(tmp.textlength(f"#{n}", font=f1)) + 30
+    if etq:
+        d.text((x, 65), etq, font=f1, fill=(255, 214, 64), anchor="lm", stroke_width=4, stroke_fill=(0, 0, 0))
+        x += int(tmp.textlength(etq, font=f1)) + 30
     d.text((x, 65), nombre.upper(), font=f2, fill=(255, 255, 255), anchor="lm", stroke_width=2, stroke_fill=(0, 0, 0))
     return im
 
@@ -693,8 +740,8 @@ def miniatura_top10(base_png: str, texto: str, salida="miniatura_top10.jpg") -> 
     d = ImageDraw.Draw(im, "RGBA")
     for x in range(0, 820):
         d.line([(x, 0), (x, 720)], fill=(10, 6, 30, int(215 * (1 - x / 820))))
-    f_top = ImageFont.truetype(bl.FUENTE, 150)
-    d.text((48, 58), "TOP 10", font=f_top, fill=(255, 64, 64), stroke_width=8, stroke_fill=(255, 255, 255))
+    f_top = ImageFont.truetype(bl.FUENTE, 150 if len(FMT["badge"]) <= 7 else 100)
+    d.text((48, 58 if len(FMT["badge"]) <= 7 else 90), FMT["badge"], font=f_top, fill=(255, 64, 64), stroke_width=8, stroke_fill=(255, 255, 255))
     f = ImageFont.truetype(bl.FUENTE, 104)
     lineas = bl._partir(texto.upper(), f, 760, d)[:3]
     y = 250
@@ -719,20 +766,20 @@ def construir_descripcion(tema: str, g: dict, frases: list) -> str:
     for e in g["entradas"]:
         b = f"e{e['n']}"
         if b in ini:
-            caps.append(f"{mmss(ini[b])} #{e['n']} {e['nombre']}")
+            caps.append(f"{mmss(ini[b])} {(FMT['etiqueta'](e['n']) + ' ').lstrip()}{e['nombre']}")
     if "cierre" in ini:
         caps.append(f"{mmss(ini['cierre'])} Final thoughts")
     resumen = " ".join(g["hook"][:2])
-    return (f"{resumen}\n\n" + "\n".join(caps) + "\n\nWhich one surprised you the most? Tell us in the comments!\n\n"
+    return (f"{resumen}\n\n" + "\n".join(caps) + "\n\nTell us in the comments what surprised you the most!\n\n"
             "Stock footage: Pexels (pexels.com). Narration is a synthetic voice and the mascot is an AI-assisted cartoon.\n\n"
-            "#facts #top10 #science")[:4900]
+            "#facts #science #mindblown")[:4900]
 
 
 def escribir_resumen(tema, titulo, g, video_id=None):
-    texto = (f"### Top 10 largo: {titulo}\nTema: {tema}\n" + (f"https://youtu.be/{video_id}\n" if video_id else "")
+    texto = (f"### Video largo ({FMT_ID}): {titulo}\nTema: {tema}\n" + (f"https://youtu.be/{video_id}\n" if video_id else "")
              + f"\nPalabras: {g['palabras']}\n\nTitulos alternativos:\n" + "\n".join(f"- {t}" for t in g["titulos"][1:])
              + "\n\nEntradas (revisalas si quieres antes de que se publique):\n"
-             + "\n".join(f"- #{e['n']} {e['nombre']}: {' '.join(e['texto'])[:160]}..." for e in g["entradas"]) + "\n")
+             + "\n".join(f"- {FMT['etiqueta'](e['n']) or e['n']} {e['nombre']}: {' '.join(e['texto'])[:160]}..." for e in g["entradas"]) + "\n")
     print(texto, flush=True)
     ruta = os.environ.get("GITHUB_STEP_SUMMARY")
     if ruta:
@@ -751,7 +798,9 @@ def elegir_tema() -> str:
 
 
 def main():
-    print("Top 10 largo - Mind Blown", flush=True)
+    global FMT, FMT_ID
+    FMT_ID = elegir_formato(); FMT = FORMATOS[FMT_ID]
+    print(f"Video largo - Mind Blown | formato: {FMT_ID}", flush=True)
     tema = elegir_tema()
     print(f"Tema: {tema}", flush=True)
     episodio = mb.leer_contador()
@@ -778,11 +827,11 @@ def main():
     for k, bid in enumerate(orden):
         if bid in entradas:
             e = entradas[bid]
-            consultas, rotulo = e["busquedas"] + g["busquedas_generales"], f"#{e['n']} | {e['nombre']}"
+            consultas, rotulo = e["busquedas"] + g["busquedas_generales"], f"{FMT['etiqueta'](e['n'])} | {e['nombre']}".strip(" |")
         elif bid == "cierre":
             consultas, rotulo = g["busquedas_generales"] + g["busquedas_hook"], "THANKS FOR WATCHING | Mind Blown"
         else:
-            consultas, rotulo = g["busquedas_hook"] + g["busquedas_generales"], "TOP 10 | " + tema.upper()[:30]
+            consultas, rotulo = g["busquedas_hook"] + g["busquedas_generales"], FMT["badge"] + " | " + tema.upper()[:30]
         s = visuales_de_bloque(banco, bid, por_bloque[bid], consultas, rotulo, k)
         print(f"  {bid}: {por_bloque[bid]:.0f} s -> {sum(1 for x in s if x['tipo'] == 'video')} clips, "
               f"{sum(1 for x in s if x['tipo'] != 'video')} imagenes", flush=True)
@@ -806,7 +855,7 @@ def main():
         mini = None
     titulo = g["titulos"][0]
     descripcion = construir_descripcion(tema, g, frases)
-    tags = list(dict.fromkeys(["top 10", "facts", "mind blown", "science", "amazing facts"] + [w for w in tema.split() if len(w) > 4][:6]))
+    tags = list(dict.fromkeys([("top 10" if FMT_ID == "top" else "explained"), "facts", "mind blown", "science", "amazing facts"] + [w for w in tema.split() if len(w) > 4][:6]))
     escribir_resumen(tema, titulo, g)
     if not SUBIR:
         print("SUBIR=0: video generado, no se sube.", flush=True)
@@ -815,9 +864,9 @@ def main():
     mb.actualizar_historial_clips(banco.usados & {x for x in banco.usados}, banco.evitar)
     mb.actualizar_contador(episodio + 1)
     mb.registrar_video({"episodio": episodio, "fecha": mb._utcnow().isoformat(timespec="seconds"), "video_id": vid,
-                        "titulo": titulo, "duracion_s": round(dur, 1), "tema": tema, "tipo": "largo_top10",
+                        "titulo": titulo, "duracion_s": round(dur, 1), "tema": tema, "tipo": "largo_top10", "formato": FMT_ID,
                         "palabras": g["palabras"], "clips": n_video, "revision_horas": mb.REVISION_HORAS,
-                        "version": "top10-1.0"})
+                        "version": "largo-1.1"})
     escribir_resumen(tema, titulo, g, vid)
     return vid
 
