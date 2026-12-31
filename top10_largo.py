@@ -61,19 +61,25 @@ INTRO_MASCOTA_S = float(os.environ.get("INTRO_MASCOTA_S", "7"))
 FFMPEG = None
 
 TEMAS = [
-    "deep-sea creatures that look like aliens", "strangest animals on Earth", "fastest animals in the world",
-    "animals with real superpowers", "most extreme places on Earth", "mysteries of our solar system",
-    "strangest planets ever discovered", "incredible facts about the human body", "giant dinosaurs and prehistoric monsters",
-    "world records that sound fake", "oldest living things on Earth", "mind-blowing facts about space",
-    "animals that can survive almost anything", "the biggest things in the universe", "ocean mysteries scientists are still studying",
-    "insects with unbelievable abilities", "most powerful forces of nature", "birds with amazing skills",
-    "extreme weather phenomena", "plants that seem impossible", "the smartest animals", "amazing caves and underground worlds",
-    "the tiniest animals in the world", "ancient sea monsters", "black holes and cosmic giants", "animals with the strangest senses",
-    "natural wonders that look unreal", "the most colorful animals", "animals that live in extreme cold",
-    "animals that live in the hottest places", "incredible animal migrations", "the strangest ways animals hunt",
-    "the heaviest and tallest animals ever", "fascinating facts about the moon and the sun", "creatures of the deepest ocean trenches",
-    "animals that glow in the dark", "unbelievable facts about the brain", "the strongest animals for their size",
-    "mysterious lakes, rivers and waterfalls", "amazing facts about volcanoes and earthquakes",
+    "animals that can survive things that should kill them", "animals that look fake but are completely real",
+    "deep sea creatures that should not exist", "what is hiding at the bottom of the ocean", "animals that are smarter than you think",
+    "harmless looking animals you should never touch", "animals with senses humans can barely imagine",
+    "why the ocean is still almost unexplored", "planets where the weather is pure nightmare", "space objects so strange they sound invented",
+    "what you would see falling into a black hole", "how tiny Earth really is compared to the universe",
+    "things your brain does without telling you", "your body does strange things while you sleep",
+    "prehistoric giants that make modern animals look tiny", "monsters that ruled the oceans before sharks got big",
+    "places on Earth that look like another planet", "natural phenomena that look like special effects",
+    "creatures that glow in total darkness", "animals that can regrow parts of their bodies",
+    "the strangest ways animals hunt their prey", "tiny animals with ridiculous superpowers",
+    "living things older than the pyramids", "what lives inside caves cut off for thousands of years",
+    "animal builders that put engineers to shame", "the longest and hardest journeys animals make",
+    "how animals survive the coldest places on Earth", "plants that hunt, move and trick animals",
+    "octopuses and why they seem alien", "sharks and the facts movies get wrong",
+    "ants and their secret superorganism", "crows, ravens and the minds of birds",
+    "volcanoes and the strangest things they create", "lightning, storms and the sky's strangest tricks",
+    "the moon and what would change without it", "Jupiter and Saturn's strangest moons",
+    "dinosaur facts that changed what we thought we knew", "mimicry: animals that are masters of disguise",
+    "the loudest, fastest and strongest animals alive", "rivers and lakes that behave in impossible ways",
 ]
 
 # ---------------------------------------------------------------- 1) guion
@@ -123,15 +129,19 @@ HARD RULES
 - No quotation marks anywhere. No emojis. No URLs.
 - {orden}
 - Exactly {n} entries. Each entry: {frases} sentences. Start with the name of the thing or the chapter idea, then the surprising fact, then why it matters, and end with a small cliffhanger toward the next entry (except the last).
-- Retention: every second entry add a short pattern interrupt sentence such as "But here is where it gets strange." Never say "like and subscribe" before the end.\n- "hook": 3-4 sentences, the first one must be a bold concrete claim or question, then promise a payoff at the end, no greeting, no channel name.
-- "intro": 1-2 sentences max, no greeting.
+- Retention: every second entry add a short pattern interrupt sentence such as "But here is where it gets strange." Never say "like and subscribe" before the end.\n- TONE: sound like an excited friend telling a story, never like a textbook. Talk to the viewer as you. Use vivid everyday comparisons, a little light humor, and a few quick questions such as Can you guess why?
+- "hook": 4 short sentences. Sentence 1: the single most jaw-dropping concrete fact or image of the video, with no lead-in words. Sentence 2: tease the FIRST thing they are about to see and say it will surprise them (for example: The very first animal can freeze solid and walk away). Sentence 3: promise that the last one is even crazier. Sentence 4: a challenge such as Try to guess it before we get there. No greeting, no channel name, never start with Have you ever wondered or In this video.
+- The first entry must be strong: its first sentence delivers what the hook teased.
+- "intro": 1 short sentence max, or an empty list. No greeting.
 - "cierre": 2-3 sentences: one memorable idea, then ask viewers {pregunta} in the comments, then invite them to subscribe for more.
 - "busquedas": for each entry exactly 4 DIFFERENT stock-footage search phrases (2-4 words each, concrete and filmable, in English, e.g. "anglerfish deep sea", "octopus camouflage"). Never use abstract words.
 - "busquedas_hook": 3 phrases, "busquedas_generales": 4 generic phrases about the topic.
-- "titulo": max 62 characters, {titulo}, curiosity but truthful. "titulos_alt": 3 alternatives. "miniatura": 2-4 words in capitals for the thumbnail.
+- "titulo": max 62 characters, {titulo}, curiosity but truthful. Name a concrete subject (octopus, black hole, deep sea) instead of generic words like amazing facts. The first 40 characters must already make someone curious. "titulos_alt": 3 alternatives. "miniatura": 2-4 words in capitals for the thumbnail.
+- "descripcion": 2-3 sentences for the YouTube description. The first sentence names the main subject with the words people would search for, and raises curiosity. No links, no hashtags.
+- "hashtags": 3 specific hashtags about this video (one word each, starting with #). "etiquetas": 12 search phrases people would type to find this video, only about what the video really shows.
 
 Return ONLY this JSON (no markdown):
-{{"titulo": "...", "titulos_alt": ["...", "...", "..."], "miniatura": "...",
+{{"titulo": "...", "titulos_alt": ["...", "...", "..."], "miniatura": "...", "descripcion": "...", "hashtags": ["#a", "#b", "#c"], "etiquetas": ["..."],
  "hook": ["..."], "intro": ["..."],
  "entradas": [{{"n": 1, "nombre": "2-5 words", "texto": ["sentence", "..."], "busquedas": ["a", "b", "c", "d"]}}, ... {n} entries in the order they are told, numbered as described above],
  "cierre": ["..."], "busquedas_hook": ["a", "b", "c"], "busquedas_generales": ["a", "b", "c", "d"]}}"""
@@ -179,6 +189,30 @@ def _frases_ok(lista, minimo=1) -> list:
     return out if len(out) >= minimo else []
 
 
+def _descripcion_ok(t) -> str:
+    t = re.sub(r"#\w+", "", _limpia(t or "")).strip()
+    return "" if RIESGO.search(t) else t[:600]
+
+
+def _hashtags_ok(lista) -> list:
+    out = []
+    for h in lista if isinstance(lista, list) else []:
+        h = "#" + re.sub(r"[^A-Za-z0-9]", "", str(h))
+        if 3 < len(h) <= 30 and not RIESGO.search(h[1:]) and h.lower() not in [x.lower() for x in out]:
+            out.append(h)
+    return out[:3]
+
+
+def _etiquetas_ok(lista) -> list:
+    """Etiquetas limpias, sin repetir y sin pasar de 450 caracteres en total (YouTube admite 500)."""
+    out, total = [], 0
+    for e in lista if isinstance(lista, list) else []:
+        e = re.sub(r"[^A-Za-z0-9 '\-]", "", str(e)).strip().lower()
+        if 3 <= len(e) <= 40 and e not in out and not RIESGO.search(e) and total + len(e) + 3 <= 450:
+            out.append(e); total += len(e) + 3
+    return out[:15]
+
+
 def depurar_guion(g: dict):
     """Limpia y valida el guion de Gemini. Devuelve (guion, motivo): guion=None si no es publicable."""
     if not isinstance(g, dict):
@@ -217,7 +251,8 @@ def depurar_guion(g: dict):
     return {"titulos": titulos, "miniatura": _limpia(g.get("miniatura", ""))[:28] or FMT["badge"], "hook": hook,
             "intro": _frases_ok(g.get("intro"), 0)[:2], "entradas": limpias, "cierre": cierre,
             "busquedas_hook": qs("busquedas_hook")[:4], "busquedas_generales": qs("busquedas_generales")[:6],
-            "palabras": palabras}, ""
+            "palabras": palabras, "descripcion": _descripcion_ok(g.get("descripcion")), "hashtags": _hashtags_ok(g.get("hashtags")),
+            "etiquetas": _etiquetas_ok(g.get("etiquetas"))}, ""
 
 
 def generar_guion(tema: str):
@@ -361,11 +396,12 @@ class Banco:
         return None
 
 
-def visuales_de_bloque(banco: Banco, bid: str, total: float, consultas: list, rotulo: str, k: int) -> list:
+def visuales_de_bloque(banco: Banco, bid: str, total: float, consultas: list, rotulo: str, k: int,
+                       cmin: float = CLIP_LARGO_MIN, cmax: float = CLIP_LARGO_MAX) -> list:
     """Segmentos [{'tipo': 'video'|'imagen', 'ruta', 'dur'}] que cubren `total` segundos con clips de 6-10 s."""
     segs, falta = [], total
-    n_prev = max(1, round(total / ((CLIP_LARGO_MIN + CLIP_LARGO_MAX) / 2)))
-    obj = min(CLIP_LARGO_MAX, max(CLIP_LARGO_MIN, total / n_prev))
+    n_prev = max(1, round(total / ((cmin + cmax) / 2)))
+    obj = min(cmax, max(cmin, total / n_prev))
     while falta > 0.15:
         quiero = min(obj, falta)
         if falta - quiero < 2.0:       # no dejar un cabo suelto de menos de 2 s
@@ -380,7 +416,7 @@ def visuales_de_bloque(banco: Banco, bid: str, total: float, consultas: list, ro
         ruta = bl.dibujo_ia(f"{rotulo}, nature documentary illustration, no text", 900 + k * 10 + len(segs)) \
             if (bl.MAX_DIBUJOS > 0 and os.environ.get("HF_TOKEN", "x") not in ("", "x")) else None
         ruta = ruta or bl.tarjeta(rotulo, 900 + k * 10 + len(segs))
-        d = min(falta, CLIP_LARGO_MAX)
+        d = min(falta, cmax)
         segs.append({"tipo": "imagen", "ruta": ruta, "dur": d, "bloque": bid})
         falta -= d
     return segs
@@ -677,6 +713,102 @@ def clip_mascota(env: np.ndarray, t_ini: float, t_fin: float, tam: int, pos: tup
     return rgb.set_mask(msc).set_start(t_ini).set_position(pos)
 
 
+# ---------------------------------------------------------------- subtitulos palabra por palabra
+_TIEMPOS = {}
+_tts_base = bl._tts_frase
+
+
+async def _tts_con_tiempos(texto, ruta, voz):
+    mb._PALABRAS_TTS = getattr(mb, "_PALABRAS_TTS", [])
+    mb._PALABRAS_TTS.clear()
+    await _tts_base(texto, ruta, voz)
+    _TIEMPOS[os.path.basename(ruta)] = list(mb._PALABRAS_TTS)
+
+
+bl._tts_frase = _tts_con_tiempos
+
+
+def linea_de_tiempo(frases: list) -> list:
+    """[(ini, fin, [palabras del grupo], indice de la palabra que suena)] para todo el video."""
+    out, t0 = [], 0.0
+    for n, f in enumerate(frases):
+        palabras = f["t"].split()
+        if not palabras:
+            t0 += f["dur"]; continue
+        voz = max(0.3, f["dur"] - 0.22)
+        marcas = _TIEMPOS.get(f"f{n:04d}.mp3", [])
+        if marcas:   # reparte las marcas de la voz sobre las palabras del texto
+            inicios = [marcas[min(len(marcas) - 1, int(i * len(marcas) / len(palabras)))][1] for i in range(len(palabras))]
+        else:        # sin marcas: proporcional al largo de cada palabra
+            pesos = [len(p) + 2 for p in palabras]
+            inicios = [voz * sum(pesos[:i]) / sum(pesos) for i in range(len(palabras))]
+        grupos, actual = [], []
+        for i, p in enumerate(palabras):
+            actual.append(i)
+            largo = sum(len(palabras[k]) + 1 for k in actual)
+            if len(actual) >= 4 or largo >= 22 or p[-1] in ".,;:?!":
+                grupos.append(actual); actual = []
+        if actual:
+            grupos.append(actual)
+        for g in grupos:
+            for k, i in enumerate(g):
+                ini = t0 + inicios[i]
+                fin = t0 + (inicios[i + 1] if i + 1 < len(palabras) else voz)
+                out.append((ini, max(ini + 0.05, fin), tuple(palabras[x] for x in g), k))
+        t0 += f["dur"]
+    return out
+
+
+def dibujar_subtitulo(grupo: tuple, activa: int) -> Image.Image:
+    """Franja ANCHO x 170: texto grande en mayusculas y la palabra que suena sobre una caja amarilla."""
+    palabras = [p.upper().rstrip(".,;:") for p in grupo]
+    tam = 82
+    tmp = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    while True:
+        f = ImageFont.truetype(bl.FUENTE, tam)
+        anchos = [tmp.textlength(p, font=f) for p in palabras]
+        hueco = tmp.textlength(" ", font=f) + 16
+        total = sum(anchos) + hueco * (len(palabras) - 1)
+        if total <= ANCHO - 200 or tam <= 40:
+            break
+        tam -= 4
+    im = Image.new("RGBA", (ANCHO, 170), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    x = (ANCHO - total) / 2
+    for i, (p, w) in enumerate(zip(palabras, anchos)):
+        if i == activa:
+            d.rounded_rectangle((x - 16, 28, x + w + 16, 142), 22, fill=(255, 214, 10, 255))
+            d.text((x, 85), p, font=f, fill=(18, 14, 30), anchor="lm")
+        else:
+            d.text((x, 85), p, font=f, fill=(255, 255, 255), anchor="lm", stroke_width=7, stroke_fill=(0, 0, 0))
+        x += w + hueco
+    return im
+
+
+def clip_subtitulos(frases: list, total: float):
+    import bisect
+    from moviepy.editor import VideoClip
+    linea = linea_de_tiempo(frases)
+    inicios = [x[0] for x in linea]
+    vacio = np.zeros((170, ANCHO, 4), "uint8")
+    cache = {}
+
+    def cuadro(t):
+        i = bisect.bisect_right(inicios, t) - 1
+        if i < 0 or t >= linea[i][1]:
+            return vacio
+        clave = (linea[i][2], linea[i][3])
+        if clave not in cache:
+            if len(cache) > 30:
+                cache.clear()
+            cache[clave] = np.array(dibujar_subtitulo(*clave))
+        return cache[clave]
+
+    rgb = VideoClip(lambda t: cuadro(t)[:, :, :3], duration=total)
+    msc = VideoClip(lambda t: cuadro(t)[:, :, 3] / 255.0, ismask=True, duration=total)
+    return rgb.set_mask(msc).set_position((0, ALTO - 230))
+
+
 # ---------------------------------------------------------------- 4) montaje
 def _insignia(n: int, nombre: str) -> Image.Image:
     f1, f2 = ImageFont.truetype(bl.FUENTE, 92), ImageFont.truetype(bl.FUENTE, 46)
@@ -695,7 +827,19 @@ def _insignia(n: int, nombre: str) -> Image.Image:
     return im
 
 
-def armar_top10(segs: list, frases: list, audio_path: str, entradas: list, salida: str):
+def _titular(texto: str) -> Image.Image:
+    tmp = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    tam = 150
+    while tmp.textlength(texto.upper(), font=ImageFont.truetype(bl.FUENTE, tam)) > ANCHO - 200 and tam > 60:
+        tam -= 6
+    f = ImageFont.truetype(bl.FUENTE, tam)
+    im = Image.new("RGBA", (ANCHO, tam + 60), (0, 0, 0, 0))
+    ImageDraw.Draw(im).text((ANCHO / 2, (tam + 60) / 2), texto.upper(), font=f, fill=(255, 214, 10), anchor="mm",
+                            stroke_width=10, stroke_fill=(0, 0, 0))
+    return im
+
+
+def armar_top10(segs: list, frases: list, audio_path: str, entradas: list, salida: str, titular: str = ""):
     from moviepy.editor import (VideoFileClip, ImageClip, CompositeVideoClip, concatenate_videoclips, AudioFileClip,
                                 CompositeAudioClip, afx)
     base = []
@@ -707,21 +851,7 @@ def armar_top10(segs: list, frases: list, audio_path: str, entradas: list, salid
             c = CompositeVideoClip([c.set_position("center")], size=(ANCHO, ALTO), bg_color=(0, 0, 0)).set_duration(s["dur"])
         base.append(c)
     video = concatenate_videoclips(base, method="chain")
-    capas, t0 = [], 0.0
-    # subtitulos (mismo estilo que los largos de biografias)
-    for f in frases:
-        palabras = f["t"].split()
-        trozos = [palabras[i:i + 9] for i in range(0, len(palabras), 9)] or [[]]
-        pesos = [max(1, sum(len(w) for w in tr)) for tr in trozos]
-        voz = f["dur"] - (0.7 if f is frases[-1] else 0.22)
-        t = t0
-        for tr, p in zip(trozos, pesos):
-            d = max(0.4, voz * p / sum(pesos))
-            if tr:
-                im = bl._subtitulo(" ".join(tr))
-                capas.append(ImageClip(np.array(im)).set_start(t).set_duration(d).set_position(("center", ALTO - im.height - 70)))
-            t += d
-        t0 += f["dur"]
+    capas = []
     # insignia #N + nombre durante toda la entrada
     ini_b, fin_b, t = {}, {}, 0.0
     for f in frases:
@@ -737,11 +867,15 @@ def armar_top10(segs: list, frases: list, audio_path: str, entradas: list, salid
         try:
             env = envolvente_voz(audio_path, FPS)
             tam_g, tam_p = 560, 300
-            capas.append(clip_mascota(env, 0.0, min(INTRO_MASCOTA_S, total), tam_g, (ANCHO - tam_g - 80, ALTO - tam_g - 170)))
+            capas.append(clip_mascota(env, 0.0, min(INTRO_MASCOTA_S, total), tam_g, (ANCHO - tam_g - 50, ALTO - tam_g - 235)))
             if total > INTRO_MASCOTA_S + 1:
                 capas.append(clip_mascota(env, INTRO_MASCOTA_S, total, tam_p, (ANCHO - tam_p - 50, ALTO - tam_p - 330)))
         except Exception as e:
             print(f"Aviso mascota: {type(e).__name__}: {mb._limpio(e)}", flush=True)
+    if titular:
+        im_t = _titular(titular)
+        capas.append(ImageClip(np.array(im_t)).set_start(0).set_duration(min(2.5, total)).set_position(("center", 70)))
+    capas.append(clip_subtitulos(frases, video.duration))   # al final: siempre por encima del presentador
     final = CompositeVideoClip([video] + capas, size=(ANCHO, ALTO), bg_color=(0, 0, 0)).set_duration(total)
     voz_a = AudioFileClip(audio_path)
     pistas = [voz_a]
@@ -795,10 +929,13 @@ def construir_descripcion(tema: str, g: dict, frases: list) -> str:
             caps.append(f"{mmss(ini[b])} {(FMT['etiqueta'](e['n']) + ' ').lstrip()}{e['nombre']}")
     if "cierre" in ini:
         caps.append(f"{mmss(ini['cierre'])} Final thoughts")
-    resumen = " ".join(g["hook"][:2])
-    return (f"{resumen}\n\n" + "\n".join(caps) + "\n\nTell us in the comments what surprised you the most!\n\n"
-            "Stock footage: Pexels (pexels.com). Narration is a synthetic voice and the mascot is an AI-assisted cartoon.\n\n"
-            "#facts #science #mindblown")[:4900]
+    resumen = g.get("descripcion") or " ".join(g["hook"][:2])
+    hashtags = list(g.get("hashtags") or [])
+    for h in ("#facts", "#science", "#mindblown"):
+        if len(hashtags) < 5 and h not in [x.lower() for x in hashtags]:
+            hashtags.append(h)
+    return (f"{resumen}\n\n" + "\n".join(caps) + "\n\nWhich one surprised you the most? Tell us in the comments and subscribe for more.\n\n"
+            "Stock footage: Pexels (pexels.com).\n\n" + " ".join(hashtags))[:4900]
 
 
 def escribir_resumen(tema, titulo, g, video_id=None):
@@ -858,7 +995,8 @@ def main():
             consultas, rotulo = g["busquedas_generales"] + g["busquedas_hook"], "THANKS FOR WATCHING | Mind Blown"
         else:
             consultas, rotulo = g["busquedas_hook"] + g["busquedas_generales"], FMT["badge"] + " | " + tema.upper()[:30]
-        s = visuales_de_bloque(banco, bid, por_bloque[bid], consultas, rotulo, k)
+        s = visuales_de_bloque(banco, bid, por_bloque[bid], consultas, rotulo, k,
+                               *((2.5, 3.5) if bid == "hook" else (CLIP_LARGO_MIN, CLIP_LARGO_MAX)))
         print(f"  {bid}: {por_bloque[bid]:.0f} s -> {sum(1 for x in s if x['tipo'] == 'video')} clips, "
               f"{sum(1 for x in s if x['tipo'] != 'video')} imagenes", flush=True)
         segs += s
@@ -867,7 +1005,7 @@ def main():
     if n_video < len(segs) * 0.5:
         raise SystemExit("Menos de la mitad del video tiene clips de Pexels: no se publica (revisa PEXELS_API_KEY y las busquedas).")
 
-    video = armar_top10(segs, frases, audio, g["entradas"], "video_top10.mp4")
+    video = armar_top10(segs, frases, audio, g["entradas"], "video_top10.mp4", titular=g["miniatura"])
     dur = bl.validar_largo(video)
     print(f"Video listo: {dur:.0f} s", flush=True)
     base = "base_miniatura_top10.png"
@@ -881,12 +1019,12 @@ def main():
         mini = None
     titulo = g["titulos"][0]
     descripcion = construir_descripcion(tema, g, frases)
-    tags = list(dict.fromkeys([("top 10" if FMT_ID == "top" else "explained"), "facts", "mind blown", "science", "amazing facts"] + [w for w in tema.split() if len(w) > 4][:6]))
+    tags = list(dict.fromkeys(g.get("etiquetas", []) + ["facts", "mind blown", "science facts"]))[:18]
     escribir_resumen(tema, titulo, g)
     if not SUBIR:
         print("SUBIR=0: video generado, no se sube.", flush=True)
         return video
-    vid = mb.subir_youtube(video, titulo, descripcion, tags, mini, sintetico=True)
+    vid = mb.subir_youtube(video, titulo, descripcion, tags, mini, sintetico=False)
     mb.actualizar_historial_clips(banco.usados & {x for x in banco.usados}, banco.evitar)
     mb.actualizar_contador(episodio + 1)
     mb.registrar_video({"episodio": episodio, "fecha": mb._utcnow().isoformat(timespec="seconds"), "video_id": vid,
